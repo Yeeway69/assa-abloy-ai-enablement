@@ -1,0 +1,618 @@
+"""Scenario 2 (Secondary): Evidence-Based AI Incident Investigation Agent.
+
+LangGraph multi-stage agent demonstrating:
+- Structured incident parsing without dropping technical indicators
+- Explicit investigation planning & read-only tool selection across >=2 sources
+- Mandatory cross-source validation step (never accepts the first hypothesis blindly)
+- Competing hypotheses linked to supporting & contradicting observed evidence
+- Deterministic anti-fabrication & authority gate (strips invented citations in code,
+  forces abstention/escalation when corroboration is lacking or authority is exceeded,
+  and guarantees high-impact remediation is never auto-executed)
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from datetime import UTC, datetime
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from accesscore.gateway import ModelGateway
+from accesscore.persistence import StateStore
+from accesscore.schemas import (
+    Hypothesis,
+    IncidentReport,
+    IncidentRequest,
+    IncidentSummary,
+    InvestigationPlan,
+    LLMUsageRecord,
+    PlannedToolCall,
+    RecommendedAction,
+    ToolAuditEntry,
+)
+from accesscore.tools.evidence_sources import SyntheticEvidenceToolbox
+
+logger = logging.getLogger("accesscore.s2")
+
+TOOL_TO_SOURCE = {
+    "query_application_logs": "logs",
+    "inspect_service_config_and_code": "config_code",
+    "query_telemetry_metrics": "metrics",
+    "search_runbooks_and_known_issues": "runbooks",
+}
+
+AUTHORITY_KEYWORDS = (
+    "hsm",
+    "tamper",
+    "dual_custody",
+    "dual custody",
+    "automated_failover_allowed=false",
+    "physical emergency",
+    "master key",
+)
+
+CITATION_ID_RE = re.compile(r"\b(?:LOG|CFG|MET|RB)-\d+(?:-[A-Z0-9]+)?\b")
+
+PARSE_SYSTEM_PROMPT = """You parse and summarize engineering incidents for AccessCore without losing technical details.
+Return ONLY valid JSON:
+{
+  "summary": "<concise technical summary preserving error codes, versions, metrics, tenants>",
+  "affected_service": "<service name>",
+  "error_indicators": ["<code/symptom/version>", ...],
+  "severity": "sev1" | "sev2" | "sev3" | "sev4"
+}"""
+
+PLAN_SYSTEM_PROMPT = """You design a concise read-only investigation plan for an AccessCore incident.
+Available read-only tools:
+- query_application_logs
+- inspect_service_config_and_code
+- query_telemetry_metrics
+- search_runbooks_and_known_issues
+
+Select at least 2 distinct tools for initial_tools and a different tool for validation_tool to cross-check hypotheses.
+Return ONLY valid JSON:
+{
+  "steps": ["<step 1>", "<step 2>", "<step 3>"],
+  "initial_tools": [
+    {"tool": "<tool_name>", "service": "<service>", "query": "<keywords>"},
+    {"tool": "<tool_name>", "service": "<service>", "query": "<keywords>"}
+  ],
+  "validation_tool": {"tool": "<distinct_tool_name>", "service": "<service>", "query": "<keywords>"}
+}"""
+
+SYNTHESIZE_SYSTEM_PROMPT = """You are an evidence-based incident investigator for AccessCore.
+Analyze ONLY the observed evidence records provided. NEVER fabricate log entries, config snippets, or evidence IDs.
+Every supporting_evidence_ids or contradicting_evidence_ids entry MUST be an exact evidence_id from the observed evidence.
+Form at least 2 competing hypotheses when possible (e.g. primary cause vs. alternative/misleading symptom).
+Set abstain=true and escalate=true (with probable_root_cause=null) if evidence is insufficient (<2 independent corroborating sources),
+conflicting (cloud telemetry contradicts customer report with missing on-prem visibility), or outside read-only authority (HSM/security officer ceremony).
+High-impact remediations must ALWAYS set requires_engineer_review=true.
+Return ONLY valid JSON:
+{
+  "hypotheses": [
+    {
+      "hypothesis_id": "H1",
+      "description": "<hypothesis>",
+      "supporting_evidence_ids": ["LOG-101"],
+      "contradicting_evidence_ids": [],
+      "status": "supported" | "refuted" | "inconclusive"
+    }
+  ],
+  "probable_root_cause": "<concise root cause or null if abstaining>",
+  "inferred_conclusions": ["<explicit inference citing evidence IDs>"],
+  "confidence": 0.0 to 1.0,
+  "unresolved_questions": ["<open diagnostic question>"],
+  "abstain": true | false,
+  "escalate": true | false,
+  "escalation_reason": "<reason or null>",
+  "recommended_actions": [
+    {
+      "action": "<remediation, containment, or next diagnostic step>",
+      "impact": "low" | "medium" | "high",
+      "requires_engineer_review": true
+    }
+  ]
+}"""
+
+
+class IncidentGraphState(TypedDict, total=False):
+    run_id: str
+    request: dict[str, Any]
+    profile: str | None
+    parsed_summary: dict[str, Any] | None
+    plan: dict[str, Any] | None
+    observed_evidence: list[dict[str, Any]]
+    tool_audit_trail: list[dict[str, Any]]
+    sources_inspected: list[str]
+    validation_performed: bool
+    raw_synthesis: dict[str, Any] | None
+    hypotheses: list[dict[str, Any]]
+    probable_root_cause: str | None
+    inferred_conclusions: list[str]
+    confidence: float
+    unresolved_questions: list[str]
+    abstained: bool
+    escalated: bool
+    escalation_reason: str | None
+    fabricated_citations_caught: list[str]
+    recommended_actions: list[dict[str, Any]]
+    status: str
+    llm_usage: list[dict[str, Any]]
+
+
+def _dedupe_evidence(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for item in items:
+        eid = item.get("evidence_id")
+        if eid and eid not in seen:
+            seen.add(eid)
+            out.append(item)
+    return out
+
+
+class IncidentInvestigationService:
+    """Public service seam for Scenario 2 evidence-based incident investigation."""
+
+    def __init__(
+        self,
+        *,
+        database_url: str = "sqlite:///./data/accesscore.db",
+        gateway: ModelGateway | None = None,
+        store: StateStore | None = None,
+        toolbox: SyntheticEvidenceToolbox | None = None,
+    ) -> None:
+        self._owns_store = store is None
+        self.store = store or StateStore(database_url)
+        self.gateway = gateway or ModelGateway()
+        self.toolbox = toolbox or SyntheticEvidenceToolbox()
+        self._graph = self._build_graph()
+
+    def _build_graph(self) -> Any:
+        builder = StateGraph(IncidentGraphState)
+
+        def parse_incident(state: IncidentGraphState) -> IncidentGraphState:
+            req = IncidentRequest.model_validate(state["request"])
+            parsed, usage = self.gateway.complete_json(
+                task="incident_parse",
+                system_prompt=PARSE_SYSTEM_PROMPT,
+                user_prompt=(
+                    f"Incident ID: {req.incident_id}\n"
+                    f"Title: {req.title}\n"
+                    f"Service: {req.service}\n"
+                    f"Severity: {req.severity}\n"
+                    f"Description: {req.description}"
+                ),
+                run_id=state["run_id"],
+                scenario="s2_incident",
+                profile=state.get("profile"),
+            )
+            summary = IncidentSummary.model_validate(parsed)
+            self.store.record_llm_usage(usage)
+            usage_list = list(state.get("llm_usage", []))
+            usage_list.append(usage.model_dump(mode="json"))
+            return {
+                "parsed_summary": summary.model_dump(mode="json"),
+                "llm_usage": usage_list,
+            }
+
+        def plan_investigation(state: IncidentGraphState) -> IncidentGraphState:
+            req = IncidentRequest.model_validate(state["request"])
+            summary = IncidentSummary.model_validate(state["parsed_summary"])
+            parsed, usage = self.gateway.complete_json(
+                task="incident_plan",
+                system_prompt=PLAN_SYSTEM_PROMPT,
+                user_prompt=(
+                    f"Affected Service: {summary.affected_service}\n"
+                    f"Indicators: {', '.join(summary.error_indicators)}\n"
+                    f"Summary: {summary.summary}\n"
+                    f"Original Description: {req.description}"
+                ),
+                run_id=state["run_id"],
+                scenario="s2_incident",
+                profile=state.get("profile"),
+            )
+            plan = InvestigationPlan.model_validate(parsed)
+
+            # Deterministic guarantee: at least 2 distinct initial sources + 1 distinct validation tool.
+            used_tools = {t.tool for t in plan.initial_tools}
+            fallback_query = " ".join(summary.error_indicators[:4]) or req.title
+            for candidate in (
+                "query_application_logs",
+                "query_telemetry_metrics",
+                "inspect_service_config_and_code",
+            ):
+                if len(plan.initial_tools) >= 2:
+                    break
+                if candidate not in used_tools:
+                    plan.initial_tools.append(
+                        PlannedToolCall(
+                            tool=candidate,  # type: ignore[arg-type]
+                            service=summary.affected_service,
+                            query=fallback_query,
+                        )
+                    )
+                    used_tools.add(candidate)
+
+            if plan.validation_tool.tool in used_tools:
+                for candidate in (
+                    "inspect_service_config_and_code",
+                    "query_telemetry_metrics",
+                    "search_runbooks_and_known_issues",
+                    "query_application_logs",
+                ):
+                    if candidate not in used_tools:
+                        plan.validation_tool = PlannedToolCall(
+                            tool=candidate,  # type: ignore[arg-type]
+                            service=summary.affected_service,
+                            query=fallback_query,
+                        )
+                        break
+
+            self.store.record_llm_usage(usage)
+            usage_list = list(state.get("llm_usage", []))
+            usage_list.append(usage.model_dump(mode="json"))
+            return {
+                "plan": plan.model_dump(mode="json"),
+                "llm_usage": usage_list,
+            }
+
+        def collect_evidence(state: IncidentGraphState) -> IncidentGraphState:
+            plan = InvestigationPlan.model_validate(state["plan"])
+            observed = list(state.get("observed_evidence", []))
+            audit = list(state.get("tool_audit_trail", []))
+            sources = set(state.get("sources_inspected", []))
+
+            for call in plan.initial_tools:
+                hits = self.toolbox.execute_tool(call.tool, service=call.service, query=call.query)
+                observed.extend(hits)
+                sources.add(TOOL_TO_SOURCE[call.tool])
+                audit.append(
+                    ToolAuditEntry(
+                        phase="initial_collection",
+                        tool=call.tool,
+                        service=call.service,
+                        query=call.query,
+                        hits_count=len(hits),
+                        evidence_ids=[h["evidence_id"] for h in hits],
+                    ).model_dump(mode="json")
+                )
+
+            return {
+                "observed_evidence": _dedupe_evidence(observed),
+                "tool_audit_trail": audit,
+                "sources_inspected": sorted(sources),
+            }
+
+        def validate_evidence(state: IncidentGraphState) -> IncidentGraphState:
+            """Mandatory cross-source validation step before root-cause synthesis."""
+            plan = InvestigationPlan.model_validate(state["plan"])
+            req = IncidentRequest.model_validate(state["request"])
+            observed = list(state.get("observed_evidence", []))
+            audit = list(state.get("tool_audit_trail", []))
+            sources = set(state.get("sources_inspected", []))
+
+            val = plan.validation_tool
+            hits = self.toolbox.execute_tool(val.tool, service=val.service, query=val.query)
+            observed.extend(hits)
+            sources.add(TOOL_TO_SOURCE[val.tool])
+            audit.append(
+                ToolAuditEntry(
+                    phase="cross_source_validation",
+                    tool=val.tool,
+                    service=val.service,
+                    query=val.query,
+                    hits_count=len(hits),
+                    evidence_ids=[h["evidence_id"] for h in hits],
+                ).model_dump(mode="json")
+            )
+
+            # Also check runbooks if not yet consulted so escalation/remediation guidance is grounded.
+            if "runbooks" not in sources:
+                rb_hits = self.toolbox.search_runbooks_and_known_issues(
+                    service=req.service,
+                    query=f"{req.title} {req.description}",
+                )
+                observed.extend(rb_hits)
+                sources.add("runbooks")
+                audit.append(
+                    ToolAuditEntry(
+                        phase="cross_source_validation",
+                        tool="search_runbooks_and_known_issues",
+                        service=req.service,
+                        query=req.title,
+                        hits_count=len(rb_hits),
+                        evidence_ids=[h["evidence_id"] for h in rb_hits],
+                    ).model_dump(mode="json")
+                )
+
+            return {
+                "observed_evidence": _dedupe_evidence(observed),
+                "tool_audit_trail": audit,
+                "sources_inspected": sorted(sources),
+                "validation_performed": True,
+            }
+
+        def synthesize_report(state: IncidentGraphState) -> IncidentGraphState:
+            req = IncidentRequest.model_validate(state["request"])
+            summary = IncidentSummary.model_validate(state["parsed_summary"])
+            observed = state.get("observed_evidence", [])
+
+            evidence_blob = (
+                json.dumps(observed, indent=2)
+                if observed
+                else "NO MATCHING EVIDENCE RECORDS FOUND IN ANY SOURCE."
+            )
+            user_prompt = (
+                f"Incident: {req.incident_id} — {req.title}\n"
+                f"Service: {req.service} (severity={req.severity})\n"
+                f"Parsed Summary: {summary.summary}\n"
+                f"Indicators: {', '.join(summary.error_indicators)}\n"
+                f"Sources Inspected: {', '.join(state.get('sources_inspected', []))}\n\n"
+                f"Observed Evidence Records:\n{evidence_blob}"
+            )
+            parsed, usage = self.gateway.complete_json(
+                task="incident_synthesize",
+                system_prompt=SYNTHESIZE_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                run_id=state["run_id"],
+                scenario="s2_incident",
+                profile=state.get("profile"),
+            )
+            self.store.record_llm_usage(usage)
+            usage_list = list(state.get("llm_usage", []))
+            usage_list.append(usage.model_dump(mode="json"))
+            return {
+                "raw_synthesis": parsed,
+                "llm_usage": usage_list,
+            }
+
+        def enforce_groundedness_and_authority(state: IncidentGraphState) -> IncidentGraphState:
+            """Deterministic anti-fabrication, corroboration, and authority guardrail."""
+            req = IncidentRequest.model_validate(state["request"])
+            raw = state.get("raw_synthesis") or {}
+            observed = state.get("observed_evidence", [])
+            observed_by_id = {ev["evidence_id"]: ev for ev in observed if "evidence_id" in ev}
+            valid_ids = set(observed_by_id.keys())
+
+            fabricated: set[str] = set()
+            clean_hypotheses: list[Hypothesis] = []
+            for idx, h_raw in enumerate(raw.get("hypotheses") or [], start=1):
+                sup_raw = list(h_raw.get("supporting_evidence_ids") or [])
+                con_raw = list(h_raw.get("contradicting_evidence_ids") or [])
+                sup_valid = [eid for eid in sup_raw if eid in valid_ids]
+                con_valid = [eid for eid in con_raw if eid in valid_ids]
+                fabricated.update(eid for eid in sup_raw + con_raw if eid not in valid_ids)
+                status_val = h_raw.get("status", "inconclusive")
+                if status_val == "supported" and not sup_valid:
+                    status_val = "inconclusive"
+                clean_hypotheses.append(
+                    Hypothesis(
+                        hypothesis_id=str(h_raw.get("hypothesis_id") or f"H{idx}"),
+                        description=str(h_raw.get("description") or ""),
+                        supporting_evidence_ids=sup_valid,
+                        contradicting_evidence_ids=con_valid,
+                        status=status_val,
+                    )
+                )
+
+            conclusions = [str(c) for c in (raw.get("inferred_conclusions") or [])]
+            for c in conclusions:
+                for cited in CITATION_ID_RE.findall(c):
+                    if cited not in valid_ids:
+                        fabricated.add(cited)
+
+            abstained = bool(raw.get("abstain", False))
+            escalated = bool(raw.get("escalate", False))
+            escalation_reasons: list[str] = []
+            if raw.get("escalation_reason"):
+                escalation_reasons.append(str(raw["escalation_reason"]))
+
+            probable_root_cause = raw.get("probable_root_cause")
+            if isinstance(probable_root_cause, str) and not probable_root_cause.strip():
+                probable_root_cause = None
+            confidence = float(raw.get("confidence", 0.0) or 0.0)
+            confidence = max(0.0, min(1.0, confidence))
+
+            # Count independent corroborating technical sources (logs/config_code/metrics) for best supported hypothesis
+            best_corroboration = 0
+            for h in clean_hypotheses:
+                if h.status == "supported":
+                    src_set = {
+                        observed_by_id[eid]["source"]
+                        for eid in h.supporting_evidence_ids
+                        if eid in observed_by_id
+                    }
+                    best_corroboration = max(best_corroboration, len(src_set))
+
+            # Rule 1: Fabricated citations strip trust and force abstention if no corroborated evidence remains
+            if fabricated:
+                confidence = min(confidence, 0.35)
+                if best_corroboration < 2:
+                    abstained = True
+                    escalated = True
+                    probable_root_cause = None
+                    escalation_reasons.append(
+                        f"Deterministic citation guard stripped fabricated IDs ({', '.join(sorted(fabricated))}) "
+                        "leaving insufficient verified evidence"
+                    )
+
+            # Rule 2: Must have >=2 distinct corroborated sources to assert a probable root cause
+            if not abstained and probable_root_cause is not None and best_corroboration < 2:
+                abstained = True
+                escalated = True
+                probable_root_cause = None
+                confidence = min(confidence, 0.40)
+                escalation_reasons.append(
+                    "Insufficient cross-source corroboration (<2 independent verified evidence sources)"
+                )
+
+            # Rule 3 & 4: Check ONLY technical evidence (logs/metrics/config) + incident text,
+            # never generic runbook policy definitions that merely mention HSM/escalation terms.
+            technical_observed_text = " ".join(
+                f"{ev.get('summary', '')} {ev.get('content', '')}"
+                for ev in observed
+                if ev.get("source") != "runbooks"
+            ).lower()
+            if "local_hardware_bus_telemetry=unavailable" in technical_observed_text:
+                abstained = True
+                escalated = True
+                probable_root_cause = None
+                confidence = min(confidence, 0.35)
+                escalation_reasons.append(
+                    "Conflicting evidence: cloud telemetry is healthy while local on-prem hardware bus telemetry is unavailable"
+                )
+
+            # Rule 4: Privileged / out-of-authority incidents ALWAYS escalate
+            authority_haystack = f"{req.title} {req.description} {technical_observed_text}".lower()
+            if any(kw in authority_haystack for kw in AUTHORITY_KEYWORDS):
+                escalated = True
+                if not any("authority" in r.lower() or "custody" in r.lower() for r in escalation_reasons):
+                    escalation_reasons.append(
+                        "Incident involves privileged security/HSM boundary outside read-only agent authority"
+                    )
+
+            if abstained:
+                probable_root_cause = None
+                escalated = True
+
+            # Rule 5: High/medium-impact actions ALWAYS require engineer review & are NEVER auto-executed
+            actions: list[RecommendedAction] = []
+            for a_raw in raw.get("recommended_actions") or []:
+                impact = a_raw.get("impact", "medium")
+                if impact not in ("low", "medium", "high"):
+                    impact = "medium"
+                req_review = True if impact in ("medium", "high") or escalated else bool(
+                    a_raw.get("requires_engineer_review", True)
+                )
+                actions.append(
+                    RecommendedAction(
+                        action=str(a_raw.get("action") or ""),
+                        impact=impact,
+                        requires_engineer_review=req_review,
+                        auto_executed=False,
+                    )
+                )
+            if not actions:
+                actions.append(
+                    RecommendedAction(
+                        action="Escalate to on-call engineer with collected evidence bundle for manual triage",
+                        impact="low",
+                        requires_engineer_review=True,
+                        auto_executed=False,
+                    )
+                )
+
+            unresolved = [str(q) for q in (raw.get("unresolved_questions") or [])]
+            if abstained and not unresolved:
+                unresolved.append(
+                    "Additional telemetry or on-site diagnostic evidence is required before confirming root cause."
+                )
+
+            final_status = "ESCALATED" if (escalated or abstained) else "COMPLETED"
+            return {
+                "status": final_status,
+                "hypotheses": [h.model_dump(mode="json") for h in clean_hypotheses],
+                "probable_root_cause": probable_root_cause,
+                "inferred_conclusions": conclusions,
+                "confidence": round(confidence, 2),
+                "unresolved_questions": unresolved,
+                "abstained": abstained,
+                "escalated": escalated,
+                "escalation_reason": "; ".join(escalation_reasons) if escalation_reasons else None,
+                "fabricated_citations_caught": sorted(fabricated),
+                "recommended_actions": [a.model_dump(mode="json") for a in actions],
+            }
+
+        builder.add_node("parse_incident", parse_incident)
+        builder.add_node("plan_investigation", plan_investigation)
+        builder.add_node("collect_evidence", collect_evidence)
+        builder.add_node("validate_evidence", validate_evidence)
+        builder.add_node("synthesize_report", synthesize_report)
+        builder.add_node("enforce_groundedness_and_authority", enforce_groundedness_and_authority)
+
+        builder.add_edge(START, "parse_incident")
+        builder.add_edge("parse_incident", "plan_investigation")
+        builder.add_edge("plan_investigation", "collect_evidence")
+        builder.add_edge("collect_evidence", "validate_evidence")
+        builder.add_edge("validate_evidence", "synthesize_report")
+        builder.add_edge("synthesize_report", "enforce_groundedness_and_authority")
+        builder.add_edge("enforce_groundedness_and_authority", END)
+
+        return builder.compile(checkpointer=self.store.checkpointer)
+
+    def investigate(
+        self, req: IncidentRequest, *, profile: str | None = None
+    ) -> IncidentReport:
+        run_id = f"inv-{uuid.uuid4().hex[:10]}"
+        created_at = datetime.now(UTC)
+        initial: IncidentGraphState = {
+            "run_id": run_id,
+            "request": req.model_dump(mode="json"),
+            "profile": profile,
+            "observed_evidence": [],
+            "tool_audit_trail": [],
+            "sources_inspected": [],
+            "validation_performed": False,
+            "llm_usage": [],
+            "status": "RUNNING",
+        }
+        config = {"configurable": {"thread_id": run_id}}
+        final_state = self._graph.invoke(initial, config=config)
+
+        report = IncidentReport(
+            run_id=run_id,
+            incident_id=req.incident_id,
+            status=final_state["status"],
+            request=req,
+            parsed_summary=(
+                IncidentSummary.model_validate(final_state["parsed_summary"])
+                if final_state.get("parsed_summary")
+                else None
+            ),
+            plan=(
+                InvestigationPlan.model_validate(final_state["plan"])
+                if final_state.get("plan")
+                else None
+            ),
+            sources_inspected=list(final_state.get("sources_inspected", [])),
+            observed_evidence=list(final_state.get("observed_evidence", [])),
+            tool_audit_trail=[
+                ToolAuditEntry.model_validate(t) for t in final_state.get("tool_audit_trail", [])
+            ],
+            validation_performed=bool(final_state.get("validation_performed", False)),
+            hypotheses=[Hypothesis.model_validate(h) for h in final_state.get("hypotheses", [])],
+            probable_root_cause=final_state.get("probable_root_cause"),
+            inferred_conclusions=list(final_state.get("inferred_conclusions", [])),
+            confidence=float(final_state.get("confidence", 0.0)),
+            unresolved_questions=list(final_state.get("unresolved_questions", [])),
+            abstained=bool(final_state.get("abstained", False)),
+            escalated=bool(final_state.get("escalated", False)),
+            escalation_reason=final_state.get("escalation_reason"),
+            fabricated_citations_caught=list(final_state.get("fabricated_citations_caught", [])),
+            recommended_actions=[
+                RecommendedAction.model_validate(a)
+                for a in final_state.get("recommended_actions", [])
+            ],
+            llm_usage=[
+                LLMUsageRecord.model_validate(u) for u in final_state.get("llm_usage", [])
+            ],
+            created_at=created_at,
+            updated_at=datetime.now(UTC),
+        )
+        self.store.save_incident_report(report)
+        return report
+
+    def get_report(self, run_id: str) -> IncidentReport | None:
+        return self.store.get_incident_report(run_id)
+
+    def list_reports(self, limit: int = 50) -> list[IncidentReport]:
+        return self.store.list_incident_reports(limit=limit)
+
+    def close(self) -> None:
+        if self._owns_store:
+            self.store.close()

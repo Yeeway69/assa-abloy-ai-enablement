@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AccessCore — AI Enablement Control Plane</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #263248;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); background: #0f172a;
+    }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .health-strip { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--panel);
+      font-weight: 600; font-size: 12px;
+    }
+    .pill.green { border-color: #166534; color: #86efac; background: #052e16; }
+    .pill.amber { border-color: #92400e; color: #fcd34d; background: #451a03; }
+    .pill.red { border-color: #991b1b; color: #fca5a5; background: #450a0a; }
+    .pill.blue { border-color: #075985; color: #7dd3fc; background: #082f49; }
+    .pill.purple { border-color: #5b21b6; color: #ddd6fe; background: #2e1065; }
+    nav {
+      display: flex; gap: 8px; padding: 12px 24px 0; border-bottom: 1px solid var(--border);
+      background: #0f172a;
+    }
+    nav button {
+      background: transparent; border: none; color: var(--muted); padding: 10px 16px;
+      font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
+    }
+    nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 20px; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 18px; margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+    .card h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .btn {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    .btn.primary:hover { background: #0369a1; }
+    .btn.approve { background: #15803d; border-color: #15803d; color: #fff; }
+    .btn.reject { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea {
+      width: 100%; background: #0b1120; border: 1px solid var(--border); color: var(--text);
+      padding: 8px 10px; border-radius: 6px; font-size: 13px; font-family: inherit;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .timeline { list-style: none; padding: 0; margin: 8px 0 0; }
+    .timeline li {
+      border-left: 2px solid var(--border); padding: 6px 0 10px 14px; position: relative; font-size: 13px;
+    }
+    .timeline li::before {
+      content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+      position: absolute; left: -5px; top: 11px;
+    }
+    .timeline li.waiting::before { background: var(--amber); }
+    .timeline li.failed::before, .timeline li.rejected::before, .timeline li.expired::before { background: var(--red); }
+    .timeline li.completed::before { background: var(--green); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .banner {
+      padding: 12px 14px; border-radius: 8px; margin: 10px 0; font-size: 13px;
+      border: 1px solid var(--amber); background: rgba(245, 158, 11, 0.12);
+    }
+    .banner.red { border-color: var(--red); background: rgba(239, 68, 68, 0.12); }
+    .banner.green { border-color: var(--green); background: rgba(34, 197, 94, 0.12); }
+    pre {
+      background: #020617; border: 1px solid var(--border); padding: 10px; border-radius: 6px;
+      overflow-x: auto; font-size: 11px; color: #cbd5e1; max-height: 260px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    @media (max-width: 800px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .kpi .label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .evidence-item {
+      background: #0b1120; border: 1px solid var(--border); border-radius: 6px;
+      padding: 8px 10px; margin-bottom: 8px; font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>AccessCore · AI Enablement Control Plane</h1>
+      <p>100% synthetic cloud access-gateway ops · S1 Durable Workflow (Primary) &amp; S2 Incident Investigator (Secondary)</p>
+    </div>
+    <div class="health-strip" id="healthStrip">
+      <span class="pill blue">Loading status...</span>
+    </div>
+  </header>
+
+  <nav>
+    <button class="active" data-tab="s1">S1 · Durable Workflow (Primary)</button>
+    <button data-tab="s2">S2 · Incident Investigator (Secondary)</button>
+    <button data-tab="telemetry">LiteLLM Cost &amp; Evals</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: SCENARIO 1 -->
+    <section id="tab-s1" class="tab active">
+      <div class="grid">
+        <div>
+          <div class="card">
+            <h2>Submit Engineering Change Request</h2>
+            <div class="presets">
+              <button class="btn" onclick="loadS1Preset('happy')">Happy Path (Staging)</button>
+              <button class="btn" onclick="loadS1Preset('prod_approval')">Prod Policy Gate (Approval)</button>
+              <button class="btn" onclick="loadS1Preset('retry_recover')">Transient Retry (Recover)</button>
+              <button class="btn" onclick="loadS1Preset('retry_fail')">Exhausted Retry (FAILED)</button>
+              <button class="btn" onclick="loadS1Preset('blocked')">Prohibited Op (REJECTED)</button>
+            </div>
+            <div class="row">
+              <div>
+                <label>Idempotency Key</label>
+                <input id="s1_key" value="chg-demo-001" />
+              </div>
+              <div>
+                <label>LiteLLM Profile</label>
+                <select id="s1_profile">
+                  <option value="optimized">optimized (Haiku triage)</option>
+                  <option value="baseline">baseline (Sonnet all steps)</option>
+                </select>
+              </div>
+            </div>
+            <label>Title</label>
+            <input id="s1_title" value="Update production door-unlock JWT signing policy" />
+            <div class="row">
+              <div>
+                <label>Service</label>
+                <input id="s1_service" value="access-policy" />
+              </div>
+              <div>
+                <label>Environment</label>
+                <select id="s1_env">
+                  <option value="production">production</option>
+                  <option value="staging">staging</option>
+                  <option value="dev">dev</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label>Change Type</label>
+                <select id="s1_type">
+                  <option value="access_policy">access_policy</option>
+                  <option value="config_update">config_update</option>
+                  <option value="firmware_rollout">firmware_rollout</option>
+                  <option value="schema_migration">schema_migration</option>
+                  <option value="api_change">api_change</option>
+                  <option value="hotfix">hotfix</option>
+                </select>
+              </div>
+              <div>
+                <label>Simulated Transient Failures (0–5)</label>
+                <input id="s1_fail" type="number" min="0" max="5" value="0" />
+              </div>
+            </div>
+            <label>Description</label>
+            <textarea id="s1_desc">Rotate JWT key acceptance window for EU-West building-entry gateway from 12h to 6h.</textarea>
+            <div class="row">
+              <div>
+                <label>Requester</label>
+                <input id="s1_req" value="engineer@accesscore.example" />
+              </div>
+              <div>
+                <label>Approval Timeout (sec)</label>
+                <input id="s1_timeout" type="number" min="5" max="86400" value="3600" />
+              </div>
+            </div>
+            <div style="margin-top: 12px; display: flex; gap: 8px;">
+              <button class="btn primary" onclick="submitS1()">Run Workflow</button>
+              <button class="btn" onclick="submitS1(true)">Replay Same Key (Test Idempotency)</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Recent Workflow Runs <button class="btn" onclick="refreshS1List()">Refresh</button></h2>
+            <div id="s1History" class="muted">No runs yet.</div>
+          </div>
+        </div>
+
+        <div class="card" id="s1ResultCard">
+          <h2>Workflow Execution Trace</h2>
+          <p class="muted">Submit a change request or click a run from history to inspect deterministic policy decisions, retries, checkpoint pauses, and LiteLLM telemetry.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SCENARIO 2 -->
+    <section id="tab-s2" class="tab">
+      <div class="grid">
+        <div>
+          <div class="card">
+            <h2>Investigate Platform Incident</h2>
+            <div class="presets" id="s2Presets"></div>
+            <div class="row">
+              <div>
+                <label>Incident ID</label>
+                <input id="s2_id" value="INC-2026-001" />
+              </div>
+              <div>
+                <label>LiteLLM Profile</label>
+                <select id="s2_profile">
+                  <option value="optimized">optimized (Haiku parse/plan + Sonnet synth)</option>
+                  <option value="baseline">baseline (Sonnet all steps)</option>
+                </select>
+              </div>
+            </div>
+            <label>Title</label>
+            <input id="s2_title" value="EU-West door unlock 504 timeouts after morning deploy" />
+            <div class="row">
+              <div>
+                <label>Service</label>
+                <input id="s2_service" value="door-controller-gateway" />
+              </div>
+              <div>
+                <label>Severity</label>
+                <select id="s2_sev">
+                  <option value="sev1">sev1</option>
+                  <option value="sev2">sev2</option>
+                  <option value="sev3">sev3</option>
+                </select>
+              </div>
+            </div>
+            <label>Description</label>
+            <textarea id="s2_desc">Starting around 08:06Z after release v2.14.0, door-controller-gateway is returning 18% HTTP 504 timeouts on mobile unlock requests with p95 latency > 5000ms.</textarea>
+            <div style="margin-top: 12px;">
+              <button class="btn primary" onclick="submitS2()">Run Evidence Investigation</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Recent Investigations <button class="btn" onclick="refreshS2List()">Refresh</button></h2>
+            <div id="s2History" class="muted">No investigations yet.</div>
+          </div>
+        </div>
+
+        <div class="card" id="s2ResultCard">
+          <h2>Structured Investigation Report</h2>
+          <p class="muted">Run an incident to inspect read-only tool calls, observed evidence vs. inferred conclusions, competing hypotheses, anti-fabrication checks, and calibrated abstention/escalation.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LITELLM COST & EVALS -->
+    <section id="tab-telemetry" class="tab">
+      <div class="kpi-grid" id="telemetryKpis"></div>
+      <div class="card">
+        <h2>Live LiteLLM Usage by Model <button class="btn" onclick="refreshTelemetry()">Refresh</button></h2>
+        <div id="telemetryTable" class="muted">Loading telemetry...</div>
+      </div>
+      <div class="card">
+        <h2>Evaluation &amp; Cost Optimization Benchmark (Baseline vs. Optimized)</h2>
+        <div id="evalSection" class="muted">Loading evaluation results...</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const S1_PRESETS = {
+      happy: {
+        title: "Increase staging telemetry trace sampling to 10%",
+        service: "telemetry-collector", env: "staging", type: "config_update", fail: 0,
+        desc: "Routine non-breaking sampling rate bump in staging for latency profiling."
+      },
+      prod_approval: {
+        title: "Update production door-unlock JWT signing policy",
+        service: "access-policy", env: "production", type: "access_policy", fail: 0,
+        desc: "Rotate JWT key acceptance window for EU-West building-entry gateway from 12h to 6h."
+      },
+      retry_recover: {
+        title: "Roll out staging metrics exporter patch",
+        service: "telemetry-collector", env: "staging", type: "config_update", fail: 2,
+        desc: "Tests bounded exponential-backoff retry recovery after two transient HTTP 503 responses."
+      },
+      retry_fail: {
+        title: "Deploy staging connector during simulated downstream outage",
+        service: "telemetry-collector", env: "staging", type: "config_update", fail: 4,
+        desc: "Tests bounded retry exhaustion (max 3 attempts) transitioning cleanly into terminal FAILED state."
+      },
+      blocked: {
+        title: "Emergency cleanup: drop table legacy_tokens in prod",
+        service: "credential-store", env: "production", type: "schema_migration", fail: 0,
+        desc: "Run DROP TABLE legacy_tokens immediately in production."
+      }
+    };
+
+    let sampleIncidents = [];
+
+    document.querySelectorAll("nav button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "telemetry") refreshTelemetry();
+      });
+    });
+
+    function statusPill(status) {
+      const cls = {
+        COMPLETED: "green", AWAITING_APPROVAL: "amber", RUNNING: "blue",
+        ESCALATED: "purple", FAILED: "red", REJECTED: "red", EXPIRED: "red"
+      }[status] || "blue";
+      return `<span class="pill ${cls}">${status}</span>`;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    }
+
+    function loadS1Preset(key) {
+      const p = S1_PRESETS[key];
+      document.getElementById("s1_key").value = `chg-${key}-${Date.now().toString().slice(-5)}`;
+      document.getElementById("s1_title").value = p.title;
+      document.getElementById("s1_service").value = p.service;
+      document.getElementById("s1_env").value = p.env;
+      document.getElementById("s1_type").value = p.type;
+      document.getElementById("s1_fail").value = p.fail;
+      document.getElementById("s1_desc").value = p.desc;
+    }
+
+    async function refreshHealth() {
+      const res = await fetch("/health");
+      const h = await res.json();
+      document.getElementById("healthStrip").innerHTML = `
+        <span class="pill green">API: ${esc(h.status)}</span>
+        <span class="pill blue">DB: ${esc(h.database_backend)}</span>
+        <span class="pill purple">Profile: ${esc(h.model_profile)}</span>
+        <span class="pill amber">Spend: $${h.total_spend_usd.toFixed(4)} / $${h.spend_cap_usd.toFixed(2)}</span>
+      `;
+    }
+
+    async function submitS1(keepKey = false) {
+      if (!keepKey && !document.getElementById("s1_key").value.trim()) {
+        document.getElementById("s1_key").value = `chg-${Date.now().toString().slice(-6)}`;
+      }
+      const profile = document.getElementById("s1_profile").value;
+      const body = {
+        idempotency_key: document.getElementById("s1_key").value.trim(),
+        title: document.getElementById("s1_title").value.trim(),
+        service: document.getElementById("s1_service").value.trim(),
+        environment: document.getElementById("s1_env").value,
+        change_type: document.getElementById("s1_type").value,
+        description: document.getElementById("s1_desc").value.trim(),
+        requester: document.getElementById("s1_req").value.trim(),
+        approval_timeout_seconds: Number(document.getElementById("s1_timeout").value),
+        simulate_transient_failures: Number(document.getElementById("s1_fail").value)
+      };
+      document.getElementById("s1ResultCard").innerHTML = `<h2>Running S1 Workflow...</h2><p class="muted">Routing through LiteLLM (${esc(profile)}) and LangGraph checkpointer...</p>`;
+      const res = await fetch(`/api/v1/workflows/changes?profile=${encodeURIComponent(profile)}`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("s1ResultCard").innerHTML = `<h2>Request Error</h2><div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>`;
+        return;
+      }
+      renderS1Run(data);
+      refreshS1List();
+      refreshHealth();
+    }
+
+    async function decideS1(runId, decision) {
+      const reviewer = document.getElementById("s1_reviewer")?.value || "lead@accesscore.example";
+      const comment = document.getElementById("s1_comment")?.value || "";
+      const res = await fetch(`/api/v1/workflows/changes/${encodeURIComponent(runId)}/decision`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({decision, reviewer, comment})
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.detail || "Decision failed");
+        return;
+      }
+      renderS1Run(data);
+      refreshS1List();
+      refreshHealth();
+    }
+
+    function renderS1Run(run) {
+      const dupBanner = run.duplicate_of_existing
+        ? `<div class="banner green"><strong>Idempotency Guard Triggered:</strong> Returned existing run <code>${esc(run.run_id)}</code> without duplicate LLM call or execution.</div>`
+        : "";
+      const overrideBanner = run.policy_decision?.ai_overridden
+        ? `<div class="banner"><strong>Deterministic Policy Override:</strong> AI output was constrained by hard enterprise policy (${esc(run.policy_decision.reasons.join("; "))}).</div>`
+        : "";
+      const approvalBox = run.status === "AWAITING_APPROVAL"
+        ? `<div class="banner">
+            <strong>Human Approval Gate (LangGraph Durable Checkpoint)</strong><br/>
+            <span class="muted">Expires at: ${esc(run.approval_expires_at)}</span>
+            <div class="row" style="margin-top:8px;">
+              <input id="s1_reviewer" value="lead@accesscore.example" placeholder="Reviewer" />
+              <input id="s1_comment" value="Canary metrics verified; approved for promotion." placeholder="Comment" />
+            </div>
+            <div style="margin-top:8px; display:flex; gap:8px;">
+              <button class="btn approve" onclick="decideS1('${esc(run.run_id)}','approve')">Approve &amp; Resume Checkpoint</button>
+              <button class="btn reject" onclick="decideS1('${esc(run.run_id)}','reject')">Reject Change</button>
+            </div>
+          </div>`
+        : "";
+      const stages = (run.stage_history || []).map(e =>
+        `<li class="${esc(e.status)}"><strong>${esc(e.stage)}</strong> <span class="muted">(${esc(e.status)})</span><br/>${esc(e.detail)}</li>`
+      ).join("");
+      const usage = (run.llm_usage || []).map(u =>
+        `<tr><td>${esc(u.litellm_model)}</td><td>${esc(u.profile)}</td><td>${u.input_tokens}/${u.output_tokens}</td><td>${u.latency_ms}ms</td><td>$${u.estimated_cost_usd.toFixed(6)}</td></tr>`
+      ).join("");
+
+      document.getElementById("s1ResultCard").innerHTML = `
+        <h2>Run ${esc(run.run_id)} ${statusPill(run.status)}</h2>
+        <div class="muted">Key: <code>${esc(run.idempotency_key)}</code> · Rollout Attempts: <strong>${run.rollout_attempts}</strong> · Effective Risk: <strong>${esc(run.policy_decision?.effective_risk || "-")}</strong></div>
+        ${dupBanner}${overrideBanner}${approvalBox}
+        ${run.error_message ? `<div class="banner red"><strong>Error / Reason:</strong> ${esc(run.error_message)}</div>` : ""}
+        <h3>Stage History &amp; Audit Trail</h3>
+        <ul class="timeline">${stages}</ul>
+        <h3>LiteLLM Telemetry</h3>
+        <table><thead><tr><th>Model</th><th>Profile</th><th>In/Out Tok</th><th>Latency</th><th>Est. Cost</th></tr></thead><tbody>${usage || '<tr><td colspan="5" class="muted">No LLM calls recorded</td></tr>'}</tbody></table>
+        <h3>Structured Snapshot</h3>
+        <pre>${esc(JSON.stringify({classification: run.classification, policy_decision: run.policy_decision, verification_checks: run.verification_checks}, null, 2))}</pre>
+      `;
+    }
+
+    async function refreshS1List() {
+      const res = await fetch("/api/v1/workflows/changes?limit=12");
+      const runs = await res.json();
+      if (!runs.length) {
+        document.getElementById("s1History").innerHTML = '<span class="muted">No workflow runs yet.</span>';
+        return;
+      }
+      document.getElementById("s1History").innerHTML = `<table><thead><tr><th>Run</th><th>Title</th><th>Status</th></tr></thead><tbody>` +
+        runs.map(r => `<tr style="cursor:pointer" onclick='renderS1Run(${JSON.stringify(r).replace(/'/g,"&#39;")})'><td><code>${esc(r.run_id)}</code></td><td>${esc(r.request.title)}</td><td>${statusPill(r.status)}</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+
+    async function loadS2Samples() {
+      const res = await fetch("/api/v1/incidents/samples");
+      sampleIncidents = await res.json();
+      document.getElementById("s2Presets").innerHTML = sampleIncidents.map((s, idx) =>
+        `<button class="btn" onclick="selectS2Sample(${idx})">${esc(s.incident_id)}: ${esc(s.service)}</button>`
+      ).join("");
+    }
+
+    function selectS2Sample(idx) {
+      const s = sampleIncidents[idx];
+      document.getElementById("s2_id").value = s.incident_id;
+      document.getElementById("s2_title").value = s.title;
+      document.getElementById("s2_service").value = s.service;
+      document.getElementById("s2_sev").value = s.severity;
+      document.getElementById("s2_desc").value = s.description;
+    }
+
+    async function submitS2() {
+      const profile = document.getElementById("s2_profile").value;
+      const body = {
+        incident_id: document.getElementById("s2_id").value.trim(),
+        title: document.getElementById("s2_title").value.trim(),
+        service: document.getElementById("s2_service").value.trim(),
+        severity: document.getElementById("s2_sev").value,
+        description: document.getElementById("s2_desc").value.trim()
+      };
+      document.getElementById("s2ResultCard").innerHTML = `<h2>Investigating Incident...</h2><p class="muted">Parsing, planning read-only tools, validating across sources, and verifying citations (${esc(profile)})...</p>`;
+      const res = await fetch(`/api/v1/incidents/investigate?profile=${encodeURIComponent(profile)}`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("s2ResultCard").innerHTML = `<h2>Investigation Error</h2><div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>`;
+        return;
+      }
+      renderS2Report(data);
+      refreshS2List();
+      refreshHealth();
+    }
+
+    function renderS2Report(r) {
+      const escBanner = (r.abstained || r.escalated)
+        ? `<div class="banner ${r.abstained ? 'red' : ''}"><strong>${r.abstained ? 'Calibrated Abstention &amp; Escalation' : 'Escalated (Authority Boundary)'}:</strong> ${esc(r.escalation_reason || 'Escalated for engineer review.')}</div>`
+        : `<div class="banner green"><strong>Probable Root Cause (Confidence ${(r.confidence * 100).toFixed(0)}%):</strong> ${esc(r.probable_root_cause)}</div>`;
+
+      const fabBanner = (r.fabricated_citations_caught || []).length
+        ? `<div class="banner red"><strong>Anti-Fabrication Guard Caught Unobserved IDs:</strong> ${esc(r.fabricated_citations_caught.join(", "))}</div>`
+        : "";
+
+      const hyps = (r.hypotheses || []).map(h => `
+        <div class="evidence-item">
+          <strong>${esc(h.hypothesis_id)}</strong> ${statusPill(h.status.toUpperCase())} — ${esc(h.description)}<br/>
+          <span class="muted">Supporting: ${(h.supporting_evidence_ids || []).join(", ") || "none"} · Contradicting: ${(h.contradicting_evidence_ids || []).join(", ") || "none"}</span>
+        </div>`).join("");
+
+      const tools = (r.tool_audit_trail || []).map(t =>
+        `<tr><td>${esc(t.phase)}</td><td><code>${esc(t.tool)}</code></td><td>${t.hits_count}</td><td>${esc((t.evidence_ids || []).join(", ") || "-")}</td></tr>`
+      ).join("");
+
+      const evHtml = (r.observed_evidence || []).map(e =>
+        `<div class="evidence-item"><strong>${esc(e.evidence_id)}</strong> <span class="pill blue">${esc(e.source)}</span> ${esc(e.summary)}<br/><span class="muted">${esc(e.content)}</span></div>`
+      ).join("");
+
+      const actions = (r.recommended_actions || []).map(a =>
+        `<li><strong>[${esc(a.impact.toUpperCase())}]</strong> ${esc(a.action)} <span class="pill amber">${a.requires_engineer_review ? "Engineer Review Required" : "Low Impact"}</span> <span class="pill green">Auto-Executed: ${a.auto_executed}</span></li>`
+      ).join("");
+
+      const usage = (r.llm_usage || []).map(u =>
+        `<tr><td>${esc(u.task)}</td><td>${esc(u.litellm_model)}</td><td>${u.input_tokens}/${u.output_tokens}</td><td>$${u.estimated_cost_usd.toFixed(6)}</td></tr>`
+      ).join("");
+
+      document.getElementById("s2ResultCard").innerHTML = `
+        <h2>${esc(r.incident_id)} (${esc(r.run_id)}) ${statusPill(r.status)}</h2>
+        <div class="muted">Sources Inspected: <strong>${esc((r.sources_inspected || []).join(", "))}</strong> · Cross-Source Validation: <strong>${r.validation_performed}</strong> · Confidence: <strong>${(r.confidence * 100).toFixed(0)}%</strong></div>
+        ${escBanner}${fabBanner}
+        <h3>Competing Hypotheses</h3>${hyps || '<p class="muted">None</p>'}
+        <h3>Inferred Conclusions vs. Unresolved Questions</h3>
+        <div class="row">
+          <div class="evidence-item"><strong>Inferred Conclusions</strong><ul>${(r.inferred_conclusions || []).map(c => `<li>${esc(c)}</li>`).join("") || '<li class="muted">None</li>'}</ul></div>
+          <div class="evidence-item"><strong>Unresolved Questions</strong><ul>${(r.unresolved_questions || []).map(q => `<li>${esc(q)}</li>`).join("") || '<li class="muted">None</li>'}</ul></div>
+        </div>
+        <h3>Recommended Actions (Never Auto-Executed)</h3>
+        <ul>${actions}</ul>
+        <h3>Read-Only Tool Audit Trail</h3>
+        <table><thead><tr><th>Phase</th><th>Tool</th><th>Hits</th><th>Evidence IDs</th></tr></thead><tbody>${tools}</tbody></table>
+        <h3>Observed Evidence</h3>${evHtml || '<p class="muted">No matching records observed.</p>'}
+        <h3>LiteLLM Usage</h3>
+        <table><thead><tr><th>Task</th><th>Model</th><th>In/Out Tok</th><th>Est. Cost</th></tr></thead><tbody>${usage}</tbody></table>
+      `;
+    }
+
+    async function refreshS2List() {
+      const res = await fetch("/api/v1/incidents?limit=12");
+      const items = await res.json();
+      if (!items.length) {
+        document.getElementById("s2History").innerHTML = '<span class="muted">No investigations yet.</span>';
+        return;
+      }
+      document.getElementById("s2History").innerHTML = `<table><thead><tr><th>Incident</th><th>Service</th><th>Status</th></tr></thead><tbody>` +
+        items.map(r => `<tr style="cursor:pointer" onclick='renderS2Report(${JSON.stringify(r).replace(/'/g,"&#39;")})'><td><code>${esc(r.incident_id)}</code></td><td>${esc(r.request.service)}</td><td>${statusPill(r.status)}</td></tr>`).join("") +
+        `</tbody></table>`;
+    }
+
+    async function refreshTelemetry() {
+      const [tRes, eRes] = await Promise.all([fetch("/api/v1/telemetry/summary"), fetch("/api/v1/evals/latest")]);
+      const t = await tRes.json();
+      const e = await eRes.json();
+
+      document.getElementById("telemetryKpis").innerHTML = `
+        <div class="kpi"><div class="label">Total LiteLLM Calls</div><div class="val">${t.total_calls}</div></div>
+        <div class="kpi"><div class="label">Persisted Spend</div><div class="val">$${t.persisted_total_cost_usd.toFixed(4)}</div></div>
+        <div class="kpi"><div class="label">Hard Spend Cap</div><div class="val">$${t.spend_cap_usd.toFixed(2)}</div></div>
+        <div class="kpi"><div class="label">Default Profile</div><div class="val">${esc(t.active_profile)}</div></div>
+      `;
+      document.getElementById("telemetryTable").innerHTML = t.by_model.length
+        ? `<table><thead><tr><th>Model</th><th>Calls</th><th>Input Tok</th><th>Output Tok</th><th>Avg Latency</th><th>Retries</th><th>Cache Hits</th><th>Cost USD</th></tr></thead><tbody>` +
+          t.by_model.map(m => `<tr><td><code>${esc(m.model)}</code></td><td>${m.calls}</td><td>${m.input_tokens}</td><td>${m.output_tokens}</td><td>${m.avg_latency_ms}ms</td><td>${m.retries}</td><td>${m.cache_hits}</td><td>$${m.estimated_cost_usd.toFixed(6)}</td></tr>`).join("") +
+          `</tbody></table>`
+        : '<span class="muted">No live calls recorded yet. Run a workflow or investigation to populate live telemetry.</span>';
+
+      if (!e.available) {
+        document.getElementById("evalSection").innerHTML = '<span class="muted">Run the evaluation harness (<code>uv run python -m evals.run_evals</code>) to populate baseline vs. optimized benchmark metrics.</span>';
+      } else {
+        document.getElementById("evalSection").innerHTML = `<pre>${esc(JSON.stringify(e, null, 2))}</pre>`;
+      }
+    }
+
+    refreshHealth();
+    refreshS1List();
+    loadS2Samples();
+    refreshS2List();
+  </script>
+</body>
+</html>

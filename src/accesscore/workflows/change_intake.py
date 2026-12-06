@@ -70,6 +70,7 @@ class TransientRolloutError(RuntimeError):
 class ChangeGraphState(TypedDict, total=False):
     run_id: str
     request: dict[str, Any]
+    profile: str | None
     status: str
     classification: dict[str, Any] | None
     policy_decision: dict[str, Any] | None
@@ -240,6 +241,7 @@ class ChangeWorkflowService:
                 user_prompt=user_prompt,
                 run_id=state["run_id"],
                 scenario="s1_workflow",
+                profile=state.get("profile"),
             )
             classification = RiskClassification.model_validate(parsed)
             self.store.record_llm_usage(usage)
@@ -541,7 +543,7 @@ class ChangeWorkflowService:
             updated_at=now,
         )
 
-    def submit_change(self, req: ChangeRequest) -> WorkflowRun:
+    def submit_change(self, req: ChangeRequest, *, profile: str | None = None) -> WorkflowRun:
         existing = self.store.get_workflow_by_idempotency_key(req.idempotency_key)
         if existing is not None:
             logger.info(
@@ -556,6 +558,7 @@ class ChangeWorkflowService:
         initial_state: ChangeGraphState = {
             "run_id": run_id,
             "request": req.model_dump(mode="json"),
+            "profile": profile,
             "status": "RUNNING",
             "stage_history": [
                 self._event(

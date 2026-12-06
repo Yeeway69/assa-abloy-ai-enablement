@@ -14,7 +14,7 @@ from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from accesscore.schemas import LLMUsageRecord, WorkflowRun
+from accesscore.schemas import IncidentReport, LLMUsageRecord, WorkflowRun
 
 
 class StateStore:
@@ -180,6 +180,56 @@ class StateStore:
             rows = cur.fetchall()
             cur.close()
         return [WorkflowRun.model_validate_json(r["payload_json"]) for r in rows]
+
+    def save_incident_report(self, report: IncidentReport) -> None:
+        p = self._ph()
+        sql = f"""
+        INSERT INTO incident_runs (run_id, incident_id, status, payload_json, created_at, updated_at)
+        VALUES ({p}, {p}, {p}, {p}, {p}, {p})
+        ON CONFLICT(run_id) DO UPDATE SET
+            status = excluded.status,
+            payload_json = excluded.payload_json,
+            updated_at = excluded.updated_at
+        """
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(
+                sql,
+                (
+                    report.run_id,
+                    report.incident_id,
+                    report.status,
+                    report.model_dump_json(),
+                    report.created_at.isoformat(),
+                    report.updated_at.isoformat(),
+                ),
+            )
+            if self.backend == "sqlite":
+                self._conn.commit()
+            cur.close()
+
+    def get_incident_report(self, run_id: str) -> IncidentReport | None:
+        p = self._ph()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(f"SELECT payload_json FROM incident_runs WHERE run_id = {p}", (run_id,))
+            row = cur.fetchone()
+            cur.close()
+        if not row:
+            return None
+        return IncidentReport.model_validate_json(row["payload_json"])
+
+    def list_incident_reports(self, limit: int = 50) -> list[IncidentReport]:
+        p = self._ph()
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(
+                f"SELECT payload_json FROM incident_runs ORDER BY created_at DESC LIMIT {p}",
+                (limit,),
+            )
+            rows = cur.fetchall()
+            cur.close()
+        return [IncidentReport.model_validate_json(r["payload_json"]) for r in rows]
 
     def record_llm_usage(self, usage: LLMUsageRecord) -> None:
         p = self._ph()
