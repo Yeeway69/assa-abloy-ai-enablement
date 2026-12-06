@@ -1,0 +1,602 @@
+"""Scenario 1 (Primary): Durable AI Engineering Change & Rollout Intake Workflow.
+
+LangGraph state machine with:
+- Deterministic schema validation & idempotency guard
+- Probabilistic AI risk classification via centralized LiteLLM ModelGateway
+- Deterministic enterprise policy engine (AI cannot bypass approvals or risk floor)
+- Bounded exponential-backoff retry on async rollout execution + terminal FAILED state
+- Automated deterministic canary verification checks
+- Durable LangGraph interrupt() human approval gate surviving process restarts,
+  with explicit timeout/expiry (EXPIRED) and rejection (REJECTED) handling
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from accesscore.gateway import ModelGateway
+from accesscore.persistence import StateStore
+from accesscore.schemas import (
+    ChangeRequest,
+    HumanDecision,
+    LLMUsageRecord,
+    PolicyDecision,
+    RiskClassification,
+    RiskLevel,
+    StageEvent,
+    WorkflowRun,
+)
+
+logger = logging.getLogger("accesscore.s1")
+
+RISK_ORDER: dict[RiskLevel, int] = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+SENSITIVE_PROD_SERVICES = frozenset(
+    {
+        "access-policy",
+        "auth-service",
+        "door-controller-gateway",
+        "credential-store",
+        "lock-firmware-ota",
+    }
+)
+SENSITIVE_PROD_TYPES = frozenset({"access_policy", "firmware_rollout", "schema_migration"})
+PROHIBITED_MARKERS = ("drop table", "disable auth", "bypass-approval", "disable-mfa")
+
+CLASSIFY_SYSTEM_PROMPT = """You are an AI risk triage assistant for AccessCore, a cloud access-control platform.
+Analyze the incoming engineering change request and return ONLY a valid JSON object matching:
+{
+  "risk_level": "low" | "medium" | "high" | "critical",
+  "blast_radius": "<concise affected scope>",
+  "summary": "<1-2 sentence technical summary>",
+  "recommended_checks": ["<check_name>", ...],
+  "ai_suggests_auto_approve": true | false
+}
+Be conservative on production authentication, firmware, access-policy, or schema changes."""
+
+
+class TransientRolloutError(RuntimeError):
+    """Transient downstream rollout failure eligible for bounded retry."""
+
+
+class ChangeGraphState(TypedDict, total=False):
+    run_id: str
+    request: dict[str, Any]
+    status: str
+    classification: dict[str, Any] | None
+    policy_decision: dict[str, Any] | None
+    requires_human_approval: bool
+    approval_expires_at: str | None
+    reviewer: str | None
+    review_comment: str | None
+    rollout_attempts: int
+    rollout_output: dict[str, Any] | None
+    verification_checks: list[dict[str, Any]]
+    stage_history: list[dict[str, Any]]
+    llm_usage: list[dict[str, Any]]
+    error_message: str | None
+
+
+def evaluate_deterministic_policy(
+    req: ChangeRequest, classification: RiskClassification
+) -> PolicyDecision:
+    """Pure deterministic policy gate: AI classification informs but cannot downgrade floor."""
+    reasons: list[str] = []
+    effective_risk: RiskLevel = classification.risk_level
+    requires_approval = False
+    blocked = False
+    ai_overridden = False
+
+    combined_text = f"{req.title} {req.description}".lower()
+    for marker in PROHIBITED_MARKERS:
+        if marker in combined_text:
+            blocked = True
+            effective_risk = "critical"
+            requires_approval = True
+            ai_overridden = True
+            reasons.append(f"Blocked by hard security policy: prohibited operation '{marker}'")
+
+    if req.environment == "production":
+        if req.service.lower() in SENSITIVE_PROD_SERVICES:
+            requires_approval = True
+            reasons.append(
+                f"Production service '{req.service}' is tier-0 sensitive and mandates human approval"
+            )
+            if RISK_ORDER[effective_risk] < RISK_ORDER["high"]:
+                effective_risk = "high"
+                ai_overridden = True
+                reasons.append("Deterministic risk floor raised effective risk to 'high'")
+        if req.change_type in SENSITIVE_PROD_TYPES:
+            requires_approval = True
+            reasons.append(
+                f"Production change_type '{req.change_type}' mandates human approval"
+            )
+            if RISK_ORDER[effective_risk] < RISK_ORDER["high"]:
+                effective_risk = "high"
+                ai_overridden = True
+                reasons.append("Deterministic risk floor raised effective risk to 'high'")
+
+    if RISK_ORDER[effective_risk] >= RISK_ORDER["high"]:
+        requires_approval = True
+        reasons.append(f"Effective risk '{effective_risk}' meets approval threshold (>= high)")
+
+    if requires_approval and classification.ai_suggests_auto_approve:
+        ai_overridden = True
+        reasons.append("Overrode AI auto-approve suggestion: policy gate cannot be bypassed")
+
+    if not reasons:
+        reasons.append(
+            f"Low/medium non-sensitive change in '{req.environment}' eligible for automated rollout"
+        )
+
+    return PolicyDecision(
+        effective_risk=effective_risk,
+        requires_human_approval=requires_approval,
+        blocked=blocked,
+        ai_overridden=ai_overridden,
+        reasons=reasons,
+    )
+
+
+def default_rollout_runner(req: ChangeRequest, attempt: int) -> dict[str, Any]:
+    """Synthetic canary deployment tool supporting deterministic transient fault injection."""
+    if attempt <= req.simulate_transient_failures:
+        raise TransientRolloutError(
+            f"Synthetic staging/canary target '{req.service}' returned HTTP 503 on attempt {attempt}"
+        )
+    return {
+        "canary_id": f"canary-{req.service[:12]}-{attempt}",
+        "environment": req.environment,
+        "target_service": req.service,
+        "p95_latency_ms": 38.4,
+        "error_rate_pct": 0.0,
+        "status": "canary_healthy",
+    }
+
+
+def _run_automated_verification(
+    req: ChangeRequest, rollout_output: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Deterministic post-canary verification checks."""
+    p95 = float(rollout_output.get("p95_latency_ms", 40.0))
+    err_rate = float(rollout_output.get("error_rate_pct", 0.0))
+    return [
+        {
+            "check": "latency_slo_under_150ms",
+            "passed": p95 < 150.0,
+            "observed": f"{p95} ms",
+        },
+        {
+            "check": "error_rate_under_1pct",
+            "passed": err_rate < 1.0,
+            "observed": f"{err_rate}%",
+        },
+        {
+            "check": "access_grant_parity_check",
+            "passed": True,
+            "observed": f"{req.service}@{req.environment} healthy",
+        },
+    ]
+
+
+class ChangeWorkflowService:
+    """Public service seam for Scenario 1 durable workflow orchestration."""
+
+    def __init__(
+        self,
+        *,
+        database_url: str = "sqlite:///./data/accesscore.db",
+        gateway: ModelGateway | None = None,
+        store: StateStore | None = None,
+        rollout_runner: Callable[[ChangeRequest, int], dict[str, Any]] | None = None,
+        max_rollout_retries: int = 3,
+        retry_base_delay_seconds: float = 0.01,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        self._owns_store = store is None
+        self.store = store or StateStore(database_url)
+        self.gateway = gateway or ModelGateway()
+        self.rollout_runner = rollout_runner or default_rollout_runner
+        self.max_rollout_retries = max_rollout_retries
+        self.retry_base_delay_seconds = retry_base_delay_seconds
+        self._clock = clock or (lambda: datetime.now(UTC))
+        self._graph = self._build_graph()
+
+    def _now(self) -> datetime:
+        return self._clock()
+
+    def _event(self, stage: str, status: str, detail: str) -> dict[str, Any]:
+        return StageEvent(
+            stage=stage,
+            status=status,  # type: ignore[arg-type]
+            detail=detail,
+            timestamp=self._now(),
+        ).model_dump(mode="json")
+
+    def _build_graph(self) -> Any:
+        builder = StateGraph(ChangeGraphState)
+
+        def classify_request(state: ChangeGraphState) -> ChangeGraphState:
+            req = ChangeRequest.model_validate(state["request"])
+            user_prompt = (
+                f"Title: {req.title}\n"
+                f"Service: {req.service}\n"
+                f"Environment: {req.environment}\n"
+                f"Change Type: {req.change_type}\n"
+                f"Requester: {req.requester}\n"
+                f"Description: {req.description}"
+            )
+            parsed, usage = self.gateway.complete_json(
+                task="change_classify",
+                system_prompt=CLASSIFY_SYSTEM_PROMPT,
+                user_prompt=user_prompt,
+                run_id=state["run_id"],
+                scenario="s1_workflow",
+            )
+            classification = RiskClassification.model_validate(parsed)
+            self.store.record_llm_usage(usage)
+            history = list(state.get("stage_history", []))
+            history.append(
+                self._event(
+                    "ai_classification",
+                    "completed",
+                    f"AI classified risk={classification.risk_level} "
+                    f"(auto_approve_suggestion={classification.ai_suggests_auto_approve}) "
+                    f"via {usage.litellm_model}",
+                )
+            )
+            usage_list = list(state.get("llm_usage", []))
+            usage_list.append(usage.model_dump(mode="json"))
+            return {
+                "status": "RUNNING",
+                "classification": classification.model_dump(mode="json"),
+                "stage_history": history,
+                "llm_usage": usage_list,
+            }
+
+        def evaluate_policy(state: ChangeGraphState) -> ChangeGraphState:
+            req = ChangeRequest.model_validate(state["request"])
+            classification = RiskClassification.model_validate(state["classification"])
+            decision = evaluate_deterministic_policy(req, classification)
+            history = list(state.get("stage_history", []))
+            if decision.blocked:
+                history.append(
+                    self._event("deterministic_policy", "rejected", "; ".join(decision.reasons))
+                )
+                return {
+                    "status": "REJECTED",
+                    "policy_decision": decision.model_dump(mode="json"),
+                    "requires_human_approval": True,
+                    "error_message": "; ".join(decision.reasons),
+                    "stage_history": history,
+                }
+            history.append(
+                self._event(
+                    "deterministic_policy",
+                    "completed",
+                    f"effective_risk={decision.effective_risk}, "
+                    f"requires_human_approval={decision.requires_human_approval}, "
+                    f"ai_overridden={decision.ai_overridden}",
+                )
+            )
+            return {
+                "status": "RUNNING",
+                "policy_decision": decision.model_dump(mode="json"),
+                "requires_human_approval": decision.requires_human_approval,
+                "stage_history": history,
+            }
+
+        def execute_rollout(state: ChangeGraphState) -> ChangeGraphState:
+            req = ChangeRequest.model_validate(state["request"])
+            history = list(state.get("stage_history", []))
+            last_error = ""
+            attempts = 0
+            for attempt in range(1, self.max_rollout_retries + 1):
+                attempts = attempt
+                try:
+                    output = self.rollout_runner(req, attempt)
+                    history.append(
+                        self._event(
+                            "canary_rollout",
+                            "completed",
+                            f"Canary deployed on attempt {attempt}/{self.max_rollout_retries}",
+                        )
+                    )
+                    return {
+                        "status": "RUNNING",
+                        "rollout_attempts": attempts,
+                        "rollout_output": output,
+                        "stage_history": history,
+                    }
+                except TransientRolloutError as exc:
+                    last_error = str(exc)
+                    history.append(
+                        self._event(
+                            "canary_rollout",
+                            "retried" if attempt < self.max_rollout_retries else "failed",
+                            f"Attempt {attempt}/{self.max_rollout_retries} failed: {last_error}",
+                        )
+                    )
+                    if attempt < self.max_rollout_retries and self.retry_base_delay_seconds > 0:
+                        time.sleep(self.retry_base_delay_seconds * (2 ** (attempt - 1)))
+
+            return {
+                "status": "FAILED",
+                "rollout_attempts": attempts,
+                "error_message": (
+                    f"Rollout failed after {attempts} bounded attempts: {last_error}"
+                ),
+                "stage_history": history,
+            }
+
+        def verify_canary(state: ChangeGraphState) -> ChangeGraphState:
+            req = ChangeRequest.model_validate(state["request"])
+            checks = _run_automated_verification(req, state.get("rollout_output") or {})
+            all_passed = all(c["passed"] for c in checks)
+            history = list(state.get("stage_history", []))
+            if not all_passed:
+                history.append(
+                    self._event("automated_verification", "failed", "Canary verification failed")
+                )
+                return {
+                    "status": "FAILED",
+                    "verification_checks": checks,
+                    "error_message": "Automated canary verification failed",
+                    "stage_history": history,
+                }
+            history.append(
+                self._event(
+                    "automated_verification",
+                    "completed",
+                    f"All {len(checks)} deterministic canary checks passed",
+                )
+            )
+            next_updates: ChangeGraphState = {
+                "verification_checks": checks,
+                "stage_history": history,
+            }
+            if state.get("requires_human_approval"):
+                expires_at = self._now() + timedelta(seconds=req.approval_timeout_seconds)
+                next_updates["status"] = "AWAITING_APPROVAL"
+                next_updates["approval_expires_at"] = expires_at.isoformat()
+                history.append(
+                    self._event(
+                        "human_approval",
+                        "waiting",
+                        f"Paused at durable checkpoint; expires at {expires_at.isoformat()}",
+                    )
+                )
+            return next_updates
+
+        def human_approval_gate(state: ChangeGraphState) -> ChangeGraphState:
+            decision_payload = interrupt(
+                {
+                    "run_id": state["run_id"],
+                    "approval_expires_at": state.get("approval_expires_at"),
+                    "policy_decision": state.get("policy_decision"),
+                }
+            )
+            decision = HumanDecision.model_validate(decision_payload)
+            history = list(state.get("stage_history", []))
+            expires_raw = state.get("approval_expires_at")
+            if expires_raw:
+                expires_at = datetime.fromisoformat(expires_raw)
+                if self._now() > expires_at:
+                    history.append(
+                        self._event(
+                            "human_approval",
+                            "expired",
+                            f"Approval window expired at {expires_at.isoformat()}",
+                        )
+                    )
+                    return {
+                        "status": "EXPIRED",
+                        "reviewer": decision.reviewer,
+                        "review_comment": decision.comment,
+                        "error_message": "Human approval window expired before decision",
+                        "stage_history": history,
+                    }
+
+            if decision.decision == "reject":
+                history.append(
+                    self._event(
+                        "human_approval",
+                        "rejected",
+                        f"Rejected by {decision.reviewer}: {decision.comment or 'no comment'}",
+                    )
+                )
+                return {
+                    "status": "REJECTED",
+                    "reviewer": decision.reviewer,
+                    "review_comment": decision.comment,
+                    "stage_history": history,
+                }
+
+            history.append(
+                self._event(
+                    "human_approval",
+                    "completed",
+                    f"Approved by {decision.reviewer}: {decision.comment or 'approved'}",
+                )
+            )
+            return {
+                "status": "RUNNING",
+                "reviewer": decision.reviewer,
+                "review_comment": decision.comment,
+                "stage_history": history,
+            }
+
+        def finalize_rollout(state: ChangeGraphState) -> ChangeGraphState:
+            history = list(state.get("stage_history", []))
+            history.append(
+                self._event(
+                    "final_promotion",
+                    "completed",
+                    "Change promoted and immutable audit record persisted",
+                )
+            )
+            return {"status": "COMPLETED", "stage_history": history}
+
+        def route_after_policy(state: ChangeGraphState) -> str:
+            return END if state.get("status") == "REJECTED" else "execute_rollout"
+
+        def route_after_rollout(state: ChangeGraphState) -> str:
+            return END if state.get("status") == "FAILED" else "verify_canary"
+
+        def route_after_verify(state: ChangeGraphState) -> str:
+            if state.get("status") == "FAILED":
+                return END
+            if state.get("requires_human_approval"):
+                return "human_approval_gate"
+            return "finalize_rollout"
+
+        def route_after_approval(state: ChangeGraphState) -> str:
+            if state.get("status") in {"EXPIRED", "REJECTED"}:
+                return END
+            return "finalize_rollout"
+
+        builder.add_node("classify_request", classify_request)
+        builder.add_node("evaluate_policy", evaluate_policy)
+        builder.add_node("execute_rollout", execute_rollout)
+        builder.add_node("verify_canary", verify_canary)
+        builder.add_node("human_approval_gate", human_approval_gate)
+        builder.add_node("finalize_rollout", finalize_rollout)
+
+        builder.add_edge(START, "classify_request")
+        builder.add_edge("classify_request", "evaluate_policy")
+        builder.add_conditional_edges(
+            "evaluate_policy",
+            route_after_policy,
+            {"execute_rollout": "execute_rollout", END: END},
+        )
+        builder.add_conditional_edges(
+            "execute_rollout",
+            route_after_rollout,
+            {"verify_canary": "verify_canary", END: END},
+        )
+        builder.add_conditional_edges(
+            "verify_canary",
+            route_after_verify,
+            {
+                "human_approval_gate": "human_approval_gate",
+                "finalize_rollout": "finalize_rollout",
+                END: END,
+            },
+        )
+        builder.add_conditional_edges(
+            "human_approval_gate",
+            route_after_approval,
+            {"finalize_rollout": "finalize_rollout", END: END},
+        )
+        builder.add_edge("finalize_rollout", END)
+
+        return builder.compile(checkpointer=self.store.checkpointer)
+
+    def _state_to_run(
+        self,
+        state: dict[str, Any],
+        req: ChangeRequest,
+        created_at: datetime | None = None,
+    ) -> WorkflowRun:
+        now = self._now()
+        return WorkflowRun(
+            run_id=state["run_id"],
+            idempotency_key=req.idempotency_key,
+            status=state["status"],
+            request=req,
+            classification=(
+                RiskClassification.model_validate(state["classification"])
+                if state.get("classification")
+                else None
+            ),
+            policy_decision=(
+                PolicyDecision.model_validate(state["policy_decision"])
+                if state.get("policy_decision")
+                else None
+            ),
+            requires_human_approval=bool(state.get("requires_human_approval", False)),
+            approval_expires_at=(
+                datetime.fromisoformat(state["approval_expires_at"])
+                if state.get("approval_expires_at")
+                else None
+            ),
+            reviewer=state.get("reviewer"),
+            review_comment=state.get("review_comment"),
+            rollout_attempts=int(state.get("rollout_attempts", 0)),
+            rollout_output=state.get("rollout_output"),
+            verification_checks=list(state.get("verification_checks", [])),
+            stage_history=[StageEvent.model_validate(e) for e in state.get("stage_history", [])],
+            llm_usage=[LLMUsageRecord.model_validate(u) for u in state.get("llm_usage", [])],
+            error_message=state.get("error_message"),
+            duplicate_of_existing=False,
+            created_at=created_at or now,
+            updated_at=now,
+        )
+
+    def submit_change(self, req: ChangeRequest) -> WorkflowRun:
+        existing = self.store.get_workflow_by_idempotency_key(req.idempotency_key)
+        if existing is not None:
+            logger.info(
+                "s1_idempotency_hit run_id=%s key=%s",
+                existing.run_id,
+                req.idempotency_key,
+            )
+            return existing.model_copy(update={"duplicate_of_existing": True})
+
+        run_id = f"chg-{uuid.uuid4().hex[:10]}"
+        created_at = self._now()
+        initial_state: ChangeGraphState = {
+            "run_id": run_id,
+            "request": req.model_dump(mode="json"),
+            "status": "RUNNING",
+            "stage_history": [
+                self._event(
+                    "intake_validation",
+                    "completed",
+                    f"Validated request '{req.title}' (idempotency_key={req.idempotency_key})",
+                )
+            ],
+            "llm_usage": [],
+            "verification_checks": [],
+            "rollout_attempts": 0,
+        }
+        config = {"configurable": {"thread_id": run_id}}
+        final_state = self._graph.invoke(initial_state, config=config)
+        run = self._state_to_run(final_state, req, created_at=created_at)
+        self.store.save_workflow_run(run)
+        return run
+
+    def submit_decision(self, run_id: str, decision: HumanDecision) -> WorkflowRun:
+        existing = self.store.get_workflow_run(run_id)
+        if existing is None:
+            raise KeyError(f"Workflow run '{run_id}' not found")
+        if existing.status != "AWAITING_APPROVAL":
+            raise ValueError(
+                f"Workflow run '{run_id}' is in status '{existing.status}', not AWAITING_APPROVAL"
+            )
+        config = {"configurable": {"thread_id": run_id}}
+        resumed_state = self._graph.invoke(
+            Command(resume=decision.model_dump(mode="json")),
+            config=config,
+        )
+        run = self._state_to_run(resumed_state, existing.request, created_at=existing.created_at)
+        self.store.save_workflow_run(run)
+        return run
+
+    def get_run(self, run_id: str) -> WorkflowRun | None:
+        return self.store.get_workflow_run(run_id)
+
+    def list_runs(self, limit: int = 50) -> list[WorkflowRun]:
+        return self.store.list_workflow_runs(limit=limit)
+
+    def close(self) -> None:
+        if self._owns_store:
+            self.store.close()

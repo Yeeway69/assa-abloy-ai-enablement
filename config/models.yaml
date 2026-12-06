@@ -1,0 +1,46 @@
+# Externalized LiteLLM model & routing configuration.
+# Business logic selects a logical task ("change_classify", "incident_synthesize", etc.)
+# and never embeds provider SDKs or raw model names.
+
+version: 1
+default_profile: optimized
+
+models:
+  sonnet:
+    litellm_model: anthropic/claude-sonnet-5-5
+    fallback_model: anthropic/claude-sonnet-4-6
+    input_cost_per_mtok: 2.00
+    output_cost_per_mtok: 10.00
+    max_tokens: 1200
+    temperature: 0.0
+    notes: "High-capability tier for nuanced synthesis, ambiguity, and baseline benchmarks."
+
+  haiku:
+    litellm_model: anthropic/claude-haiku-5-5
+    fallback_model: anthropic/claude-haiku-4-5
+    input_cost_per_mtok: 0.10
+    output_cost_per_mtok: 0.50
+    max_tokens: 800
+    temperature: 0.0
+    notes: "20x lower-cost tier for structured intake classification, parsing, and triage."
+
+profiles:
+  baseline:
+    description: "Unoptimized baseline: high-capability Sonnet tier for every step with full context."
+    context_max_chars: 16000
+    enable_cache: false
+    task_routes:
+      change_classify: sonnet
+      incident_parse: sonnet
+      incident_plan: sonnet
+      incident_synthesize: sonnet
+
+  optimized:
+    description: "Cost-optimized routing: Haiku for structured classification/parsing/planning, Sonnet only for nuanced root-cause synthesis, plus context trimming and response caching."
+    context_max_chars: 6000
+    enable_cache: true
+    task_routes:
+      change_classify: haiku
+      incident_parse: haiku
+      incident_plan: haiku
+      incident_synthesize: sonnet

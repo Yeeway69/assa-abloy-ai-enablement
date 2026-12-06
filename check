@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Single source of truth for local verification gates.
+# Exits non-zero on the first violated gate.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+pass() { printf '\033[32m✓\033[0m %s\n' "$1"; }
+fail() { printf '\033[31m✗\033[0m %s\n' "$1" >&2; exit 1; }
+
+echo "=== AccessCore Verification Gates ==="
+
+# 1. Secret & credential hygiene gate
+if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  fail "Gate 1 (Secrets): .env is tracked in git"
+fi
+
+SECRET_PATTERN='(sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|DefaultEndpointsProtocol=https;AccountName=)'
+SCAN_PATHS=()
+for p in src tests config docs evals scripts README.md AGENTS.md .env.example pyproject.toml; do
+  [[ -e "$p" ]] && SCAN_PATHS+=("$p")
+done
+if (( ${#SCAN_PATHS[@]} )); then
+  if grep -rnE --exclude-dir=__pycache__ --exclude-dir=.pytest_cache "$SECRET_PATTERN" "${SCAN_PATHS[@]}" >/dev/null 2>&1; then
+    grep -rnE --exclude-dir=__pycache__ --exclude-dir=.pytest_cache "$SECRET_PATTERN" "${SCAN_PATHS[@]}" >&2 || true
+    fail "Gate 1 (Secrets): potential credential literal detected"
+  fi
+fi
+pass "Gate 1 (Secrets): clean (no tracked .env or credential literals)"
+
+# 2. LiteLLM single-call-site architectural guard
+if [[ -d src ]]; then
+  BYPASS_HITS=$(python3 - <<'PY'
+import ast, pathlib, sys
+forbidden_anywhere = {"anthropic", "openai", "google.genai"}
+hits = []
+for path in sorted(pathlib.Path("src").rglob("*.py")):
+    rel = path.as_posix()
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module]
+        for name in names:
+            root = name.split(".")[0]
+            if name in forbidden_anywhere or root in forbidden_anywhere:
+                hits.append(f"{rel}:{node.lineno} direct provider import '{name}'")
+            if root == "litellm" and rel != "src/accesscore/gateway.py":
+                hits.append(f"{rel}:{node.lineno} litellm imported outside src/accesscore/gateway.py")
+print("\n".join(hits))
+PY
+)
+  if [[ -n "$BYPASS_HITS" ]]; then
+    echo "$BYPASS_HITS" >&2
+    fail "Gate 2 (LiteLLM Boundary): provider/litellm bypass detected"
+  fi
+fi
+pass "Gate 2 (LiteLLM Boundary): all model calls isolated to src/accesscore/gateway.py"
+
+# 3. External model config schema check
+uv run --no-sync python - <<'PY'
+import pathlib, yaml
+cfg = yaml.safe_load(pathlib.Path("config/models.yaml").read_text(encoding="utf-8"))
+assert isinstance(cfg, dict) and "models" in cfg and "profiles" in cfg, "Invalid models.yaml"
+assert "baseline" in cfg["profiles"] and "optimized" in cfg["profiles"], "Missing baseline/optimized profiles"
+for pname, prof in cfg["profiles"].items():
+    for task, alias in prof["task_routes"].items():
+        assert alias in cfg["models"], f"Profile {pname} task {task} references unknown model alias {alias}"
+PY
+pass "Gate 3 (Model Config): config/models.yaml valid"
+
+# 4. Lint gate
+if [[ -d src || -d tests ]]; then
+  uv run --no-sync ruff check src tests
+  pass "Gate 4 (Lint): ruff check clean"
+fi
+
+# 5. Test suite gate
+if [[ -d tests ]]; then
+  uv run --no-sync pytest -q
+  pass "Gate 5 (Tests): pytest green"
+else
+  fail "Gate 5 (Tests): tests/ directory missing"
+fi
+
+# 6. Eval dataset minimum-count gate (activates once evals/datasets exists)
+if [[ -d evals/datasets ]]; then
+  uv run --no-sync python - <<'PY'
+import json, pathlib
+for scen in ("s1_workflow.json", "s2_incident.json"):
+    p = pathlib.Path("evals/datasets") / scen
+    if p.exists():
+        cases = json.loads(p.read_text(encoding="utf-8"))
+        assert len(cases) >= 10, f"{p} has only {len(cases)} cases (minimum gate: 10)"
+PY
+  pass "Gate 6 (Eval Datasets): >=10 cases per present scenario"
+fi
+
+echo "=== All active gates GREEN ==="
