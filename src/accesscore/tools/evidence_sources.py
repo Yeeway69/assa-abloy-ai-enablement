@@ -39,7 +39,7 @@ class EvidenceRecord:
 
 
 # ---------------------------------------------------------------------------
-# 100% Synthetic AccessCore Evidence Corpus (covers 12 distinct incident cases)
+# 100% Synthetic AccessCore Evidence Corpus (covers 10 distinct incident cases)
 # ---------------------------------------------------------------------------
 SYNTHETIC_EVIDENCE: tuple[EvidenceRecord, ...] = (
     # --- Case 1: Door unlock latency & 504 timeouts due to DB connection pool exhaustion after v2.14 deploy ---

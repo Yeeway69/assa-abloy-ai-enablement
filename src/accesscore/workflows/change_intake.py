@@ -4,9 +4,9 @@ LangGraph state machine with:
 - Deterministic schema validation & idempotency guard
 - Probabilistic AI risk classification via centralized LiteLLM ModelGateway
 - Deterministic enterprise policy engine (AI cannot bypass approvals or risk floor)
-- Bounded exponential-backoff retry on async rollout execution + terminal FAILED state
+- Bounded exponential-backoff retry on canary rollout execution + terminal FAILED state
 - Automated deterministic canary verification checks
-- Durable LangGraph interrupt() human approval gate surviving process restarts,
+- Asynchronous durable LangGraph interrupt() human approval gate surviving process restarts,
   with explicit timeout/expiry (EXPIRED) and rejection (REJECTED) handling
 """
 

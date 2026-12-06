@@ -13,7 +13,7 @@ All data is **100% synthetic and non-confidential**.
 
 ```mermaid
 flowchart LR
-    subgraph ClientBoundary["Client / Reviewer Boundary (MS Teams / Browser / CLI)"]
+    subgraph ClientBoundary["Client / Reviewer Boundary (Browser / CLI / API Client)"]
         UI["Single-URL Web Control Plane\n(HTML/JS window over REST API)"]
         CLI["CLI / Eval Harness\n(evals/run_evals.py, ./check)"]
     end
@@ -68,7 +68,7 @@ flowchart TD
     IDEM -->|"New Key"| CLS["AI Risk Classification\n(LiteLLM task: change_classify)\nStructured RiskClassification"]
     CLS --> POL{"Deterministic\nPolicy Engine\n(AI cannot bypass)"}
     POL -->|"Prohibited marker\n(e.g. DROP TABLE)"| BLK["Terminal: REJECTED\n(pre-rollout block)"]
-    POL -->|"Allowed\n(risk floor & approval flag set)"| ROLL["Async Canary Rollout Tool\n(Bounded Retries: max 3,\nexponential backoff)"]
+    POL -->|"Allowed\n(risk floor & approval flag set)"| ROLL["Bounded-Retry Canary Rollout Tool\n(max 3 attempts,\nexponential backoff)"]
     ROLL -->|"Retries Exhausted"| FAIL["Terminal: FAILED\n(error + attempt audit)"]
     ROLL -->|"Canary Healthy"| VER{"Deterministic\nCanary Verification\n(Latency SLO, Error Rate)"}
     VER -->|"Check Failed"| FAIL
@@ -94,7 +94,7 @@ flowchart TD
     PARSE --> PLAN["Node 2: Investigation Plan\n(LiteLLM task: incident_plan)\nSelects >=2 initial tools + 1 validation tool"]
     PLAN --> COLL["Node 3: Initial Evidence Collection\n(Read-Only Tools: Logs / Config / Metrics)"]
     COLL --> VAL["Node 4: Mandatory Cross-Source Validation\n(Distinct Source + Runbook Check)\nSets validation_performed=true"]
-    VAL --> SYNTH["Node 5: Competing Hypotheses & Synthesis\n(LiteLLM task: incident_synthesize)\nSonnet in both profiles"]
+    VAL --> SYNTH["Node 5: Competing Hypotheses & Synthesis\n(LiteLLM: incident_synthesize)\nHaiku in optimized + adaptive Sonnet escalation\nif conf < 0.75 / abstain / escalate; Sonnet in baseline"]
     SYNTH --> GUARD{"Node 6: Deterministic\nAnti-Fabrication & Authority Gate"}
     GUARD -->|"Strip fabricated IDs;\n<2 corroborated sources OR\nconflicting on-prem telemetry"| ABST["Status: ESCALATED\nabstained=true\nprobable_root_cause=null"]
     GUARD -->|"Privileged boundary\n(HSM / dual custody)"| ESC["Status: ESCALATED\nescalated=true\nHuman Ceremony Required"]
@@ -109,5 +109,5 @@ flowchart TD
 |---|---|---|
 | State & Checkpoints | SQLite (`SqliteSaver` + app tables in `./data/accesscore.db`) via dedicated connections + `RLock` | Azure Database for PostgreSQL Flexible Server Free Tier (`PostgresSaver` + app tables) via `DATABASE_URL` |
 | Secrets | Local `.env` (gitignored, mode `0600`, scanned by `./check`) | Azure Key Vault (RBAC) bound via Container App System-Assigned Managed Identity (`keyvaultref:...`) |
-| Container Build | No local Docker required (`uv run uvicorn`) | Cloud-built via `az containerapp up --source .` (Azure Container Registry Tasks) |
+| Container Build | No local Docker required (`uv run uvicorn`) | Built in CI via GitHub Actions → GHCR (`ghcr.io/yeeway69/assa-abloy-ai-enablement:latest`) → deployed to Azure Container Apps (zero local Docker, zero ACR daily cost) |
 | Observability | Structured stdout logs + `/api/v1/telemetry/summary` | Azure Log Analytics Workspace linked to Container Apps Environment + `/api/v1/telemetry/summary` |

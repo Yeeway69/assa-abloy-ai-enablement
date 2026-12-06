@@ -53,6 +53,14 @@ def create_app(
         profile=profile,
         spend_cap_usd=cap,
     )
+    # Hydrate cumulative spend from durable DB so the hard spend cap survives
+    # Azure Container Apps scale-to-zero restarts.
+    persisted_spend = sum(
+        u.estimated_cost_usd for u in shared_store.list_llm_usage(limit=5000)
+    )
+    shared_gateway.total_spend_usd = round(
+        max(shared_gateway.total_spend_usd, persisted_spend), 8
+    )
     s1_service = ChangeWorkflowService(store=shared_store, gateway=shared_gateway)
     s2_service = IncidentInvestigationService(store=shared_store, gateway=shared_gateway)
 

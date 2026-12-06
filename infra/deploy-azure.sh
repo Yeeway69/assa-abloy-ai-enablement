@@ -6,7 +6,7 @@
 #   - Azure Log Analytics Workspace (end-to-end execution logs)
 #   - Azure Database for PostgreSQL Flexible Server (B1ms Free Tier, 32 GB)
 #   - Azure Key Vault (RBAC, stores ANTHROPIC_API_KEY & DATABASE_URL)
-#   - Azure Container Apps Environment + Container App (cloud-built via ACR Tasks)
+#   - Azure Container Apps Environment + Container App (GHCR image built in GitHub Actions)
 #   - System-Assigned Managed Identity with least-privilege Key Vault Secrets User role
 #
 # Usage:
@@ -47,7 +47,7 @@ echo "1/7 Creating Resource Group ($RG)..."
 az group create --name "$RG" --location "$LOCATION" --output none
 
 echo "2/7 Registering required Azure resource providers (idempotent)..."
-for ns in Microsoft.App Microsoft.OperationalInsights Microsoft.ContainerRegistry Microsoft.KeyVault Microsoft.DBforPostgreSQL; do
+for ns in Microsoft.App Microsoft.OperationalInsights Microsoft.KeyVault Microsoft.DBforPostgreSQL; do
   az provider register --namespace "$ns" --wait --output none || true
 done
 
@@ -86,8 +86,6 @@ az role assignment create \
 
 echo "5/7 Provisioning Azure Database for PostgreSQL Flexible Server ($PG_SERVER, B1ms)..."
 PG_PASSWORD="${AZURE_PG_PASSWORD:-$(python3 -c 'import secrets; print("Ac!" + secrets.token_urlsafe(18))')}"
-# Clean up any previously failed stub from swedencentral if present
-az postgres flexible-server delete --resource-group "$RG" --name "pg-accesscore-${SUFFIX}" --yes >/dev/null 2>&1 || true
 if ! az postgres flexible-server show --resource-group "$RG" --name "$PG_SERVER" >/dev/null 2>&1; then
   PG_CREATED=false
   for pg_loc in "${AZURE_PG_LOCATION:-spaincentral}" northeurope francecentral uksouth; do

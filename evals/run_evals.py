@@ -26,6 +26,38 @@ RESULTS_DIR = Path("evals/results")
 QUALITY_PASS_THRESHOLD = 0.85
 
 
+def _aggregate_by_model(usage_log: list[Any]) -> list[dict[str, Any]]:
+    by_model: dict[str, dict[str, Any]] = {}
+    for u in usage_log:
+        row = by_model.setdefault(
+            u.litellm_model,
+            {
+                "model": u.litellm_model,
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "retries": 0,
+                "cache_hits": 0,
+                "total_latency_ms": 0.0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        row["calls"] += 1
+        row["input_tokens"] += u.input_tokens
+        row["output_tokens"] += u.output_tokens
+        row["retries"] += u.retries
+        row["cache_hits"] += 1 if u.cache_hit else 0
+        row["total_latency_ms"] += u.latency_ms
+        row["estimated_cost_usd"] = round(row["estimated_cost_usd"] + u.estimated_cost_usd, 6)
+    result = []
+    for m in sorted(by_model):
+        r = by_model[m]
+        avg_lat = round(r.pop("total_latency_ms") / r["calls"], 1) if r["calls"] else 0.0
+        r["avg_latency_ms"] = avg_lat
+        result.append(r)
+    return result
+
+
 def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
     """Deterministic offline transport for fast CI tests without API calls."""
     sys_msg = kwargs["messages"][0]["content"].lower()
@@ -335,9 +367,12 @@ def evaluate_s1(
                 "total_calls": len(gateway.usage_log),
                 "input_tokens": sum(u.input_tokens for u in gateway.usage_log),
                 "output_tokens": sum(u.output_tokens for u in gateway.usage_log),
+                "retries": sum(u.retries for u in gateway.usage_log),
+                "cache_hits": sum(1 for u in gateway.usage_log if u.cache_hit),
                 "avg_latency_ms": avg_lat,
                 "total_cost_usd": total_cost,
                 "avg_cost_per_case_usd": round(total_cost / len(cases), 6),
+                "by_model": _aggregate_by_model(gateway.usage_log),
             },
             "cases": case_results,
         }
@@ -524,9 +559,12 @@ def evaluate_s2(
                 "total_calls": len(gateway.usage_log),
                 "input_tokens": sum(u.input_tokens for u in gateway.usage_log),
                 "output_tokens": sum(u.output_tokens for u in gateway.usage_log),
+                "retries": sum(u.retries for u in gateway.usage_log),
+                "cache_hits": sum(1 for u in gateway.usage_log if u.cache_hit),
                 "avg_latency_ms": avg_lat,
                 "total_cost_usd": total_cost,
                 "avg_cost_per_case_usd": round(total_cost / len(cases), 6),
+                "by_model": _aggregate_by_model(gateway.usage_log),
             },
             "cases": case_results,
         }

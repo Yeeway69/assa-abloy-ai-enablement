@@ -93,18 +93,28 @@ Running the live harness exposed **five real engineering failures** that offline
 - **Optimized (`optimized`):**
   1. **Task-based tier routing:** `anthropic/claude-haiku-5-5` (`$0.10 / $0.50` per MTok — **20× lower token price**) for structured S1 change triage (`change_classify`), S2 incident parsing (`incident_parse`), S2 tool planning (`incident_plan`), and clear corroborated S2 synthesis (`incident_synthesize`).
   2. **Adaptive confidence/escalation upgrade:** S2 automatically escalates synthesis to `anthropic/claude-sonnet-5-5` (`incident_synthesize_deep`) **only** when Haiku reports low confidence (`< 0.75`), abstention, or escalation (`3` of `10` cases in the live run: `S2-08`, `S2-09`, `S2-10`).
-  3. **Prompt/context reduction & caching:** Context trimmed to 6,000 chars + deterministic SHA-256 response cache enabled.
+  3. **Runtime guardrails (context trimming & caching):** Context trimming (`6,000` chars) and deterministic SHA-256 response caching are enabled in `optimized` to protect production traffic against verbose payloads and repeated queries. *(Attribution note: all 22 evaluation cases are unique and fit within `6,000` chars, so `0` cache hits and `0` truncations occurred during the benchmark — **100% of the measured 79.9% cost reduction on the 22-case eval comes from task-based tier routing and adaptive Sonnet escalation**.)*
 
 ### Final Live Cost Comparison (Same 22 Cases)
 
-| Scope | Profile | LLM Calls | Input Tokens | Output Tokens | Avg Latency | Total Cost (USD) | Avg Cost / Case | Savings vs. Baseline |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| **S1 Workflow (12 cases)** | `baseline` | 11 | 3,518 | 3,362 | 2,955 ms | `$0.040656` | `$0.003388` | — |
-| **S1 Workflow (12 cases)** | `optimized` | 11 | 3,518 | 5,597 | 3,117 ms | `$0.003150` | `$0.000262` | **-92.3%** |
-| **S2 Incident (10 cases)** | `baseline` | 30 | 31,899 | 20,255 | 5,453 ms | `$0.266348` | `$0.026635` | — |
-| **S2 Incident (10 cases)** | `optimized` | 33 *(30 Haiku + 3 Sonnet escalations)* | 39,248 | 29,637 | 4,391 ms | `$0.058544` | `$0.005854` | **-78.0%** |
-| **Combined (22 cases)** | **`baseline`** | **41** | **35,417** | **23,617** | — | **`$0.307004`** | **`$0.013955`** | — |
-| **Combined (22 cases)** | **`optimized`** | **44** | **42,766** | **35,234** | — | **`$0.061694`** | **`$0.002804`** | **-79.9%** |
+| Scope | Profile | LLM Calls | Input Tokens | Output Tokens | Retries | Cache Hits | Avg Latency | Total Cost (USD) | Avg Cost / Case | Savings vs. Baseline |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **S1 Workflow (12 cases)** | `baseline` | 11 | 3,518 | 3,362 | 0 | 0 | 2,955 ms | `$0.040656` | `$0.003388` | — |
+| **S1 Workflow (12 cases)** | `optimized` | 11 | 3,518 | 5,597 | 0 | 0 | 3,117 ms | `$0.003150` | `$0.000262` | **-92.3%** |
+| **S2 Incident (10 cases)** | `baseline` | 30 | 31,899 | 20,255 | 0 | 0 | 5,453 ms | `$0.266348` | `$0.026635` | — |
+| **S2 Incident (10 cases)** | `optimized` | 33 *(30 Haiku + 3 Sonnet)* | 39,248 | 29,637 | 0 | 0 | 4,391 ms | `$0.058544` | `$0.005854` | **-78.0%** |
+| **Combined (22 cases)** | **`baseline`** | **41** | **35,417** | **23,617** | **0** | **0** | — | **`$0.307004`** | **`$0.013955`** | — |
+| **Combined (22 cases)** | **`optimized`** | **44** | **42,766** | **35,234** | **0** | **0** | — | **`$0.061694`** | **`$0.002804`** | **-79.9%** |
+
+### Usage Summary by Model (22-Case Live Benchmark)
+
+| Profile | LiteLLM Model | Tasks Routed | Calls | Retries | Cache Hits | Est. Cost (USD) | Share of Profile Cost |
+|---|---|---|---:|---:|---:|---:|---:|
+| `baseline` | `anthropic/claude-sonnet-5-5` | S1 triage + all S2 stages | 41 | 0 | 0 | `$0.307004` | 100.0% |
+| `optimized` | `anthropic/claude-haiku-5-5` | S1 triage (11) + S2 parse/plan/initial synth (30) | 41 | 0 | 0 | `~$0.0201` *(S1 `$0.00315` + S2 Haiku `~$0.0169`)* | ~32.6% |
+| `optimized` | `anthropic/claude-sonnet-5-5` | Adaptive S2 deep verification (`S2-08`, `S2-09`, `S2-10` only) | 3 | 0 | 0 | `~$0.0416` | ~67.4% |
+
+*(Live runtime per-model metrics including exact input/output tokens, retries, cache hits, and average latency are also served dynamically at `GET /api/v1/telemetry/summary` and emitted per model in `evals/run_evals.py`.)*
 
 - **Quality Guardrail Confirmation:** The optimized configuration cuts total evaluation cost by **79.9%** (and S2 average call latency by **19.5%**) while maintaining **100.0% pass rate** on both S1 (`12/12`) and S2 (`10/10`), comfortably above the **85.0%** quality pass threshold and with **0%** unsupported/fabricated citations.
 

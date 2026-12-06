@@ -1,5 +1,6 @@
 inputs/
 .azoth/
+AGENTS.md
 scratch/
 .env
 .env.*

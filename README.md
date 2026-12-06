@@ -4,6 +4,12 @@ Hands-on technical assessment for **ASSA ABLOY — AI Enablement Engineer**.
 
 All workflows, incidents, logs, configs, metrics, and runbooks in this repository belong to **AccessCore**, a **100% synthetic, non-confidential** fictional cloud access-control platform.
 
+**Live Microsoft Azure Deployment:**
+- **Web Control Plane (Single URL):** https://ca-accesscore.gentlesand-fcaa8c95.swedencentral.azurecontainerapps.io
+- **Health Endpoint:** https://ca-accesscore.gentlesand-fcaa8c95.swedencentral.azurecontainerapps.io/health
+- **Interactive OpenAPI Docs:** https://ca-accesscore.gentlesand-fcaa8c95.swedencentral.azurecontainerapps.io/docs
+- **GitHub Repository & CI:** https://github.com/Yeeway69/assa-abloy-ai-enablement
+
 ---
 
 ## Selected Scenarios & Depth Split
@@ -19,7 +25,7 @@ Both scenarios share a single **FastAPI REST API & Web Control Plane**, a single
 
 ## Verified Benchmark Snapshot (Live Claude 5.5 via LiteLLM)
 
-Evaluated across **22 cases** (`12` S1 + `10` S2) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases + context trimming & caching):
+Evaluated across **22 cases** (`12` S1 + `10` S2) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases, with context trimming & caching configured for runtime traffic):
 
 | Metric | Baseline (`sonnet`) | Optimized (`haiku` + adaptive `sonnet`) | Delta |
 |---|---:|---:|---:|
@@ -48,7 +54,7 @@ Full v1 → final failure analysis (5 empirically caught failures & fixes) and p
 
 - **Python 3.12+** and [`uv`](https://docs.astral.sh/uv/) (for local execution & tests)
 - **Anthropic Claude Console API key** (`ANTHROPIC_API_KEY`, routed through LiteLLM)
-- **Azure CLI (`az`) with `containerapp` extension** (only required for cloud deployment — **no local Docker needed**; container images build in Azure Cloud via ACR Tasks)
+- **Azure CLI (`az`) with `containerapp` extension** (only required for cloud deployment — **no local Docker needed**; container images build in GitHub Actions and publish to GHCR)
 
 ---
 
@@ -127,11 +133,13 @@ uv run python -m evals.run_evals --mode offline --profiles baseline optimized
 
 ## Microsoft Azure Cloud Deployment (Zero Local Docker)
 
+Container images are built in CI via GitHub Actions ([`.github/workflows/ci-and-image.yml`](.github/workflows/ci-and-image.yml)) after all 6 `./check` gates pass and published to GitHub Container Registry (`ghcr.io/yeeway69/assa-abloy-ai-enablement:latest`).
+
 `infra/deploy-azure.sh` provisions a single resource group (`rg-accesscore-eval`) containing:
-- **Azure Container Apps** (cloud-built from `Dockerfile` via `az containerapp up --source .` / ACR Tasks, scale `0..3`, external HTTPS ingress)
-- **Azure Database for PostgreSQL Flexible Server** (Burstable `Standard_B1ms` Free Tier, 32 GB, TLS required) for durable LangGraph checkpoints & audit tables
-- **Azure Key Vault** (RBAC-enabled) holding `anthropic-api-key` and `database-url`, bound via **System-Assigned Managed Identity** (`Key Vault Secrets User`)
-- **Azure Log Analytics Workspace** for end-to-end execution trace logs
+- **Azure Container Apps** (`ca-accesscore` in `swedencentral`, scale `0..3`, external HTTPS ingress, non-root container)
+- **Azure Database for PostgreSQL Flexible Server** (`pg-accesscore-sp-1a84ae` in `spaincentral`, Burstable `Standard_B1ms`, 32 GB, TLS required) for durable LangGraph checkpoints & audit tables
+- **Azure Key Vault** (`kv-accesscore-1a84ae`, RBAC-enabled) holding `anthropic-api-key` and `database-url`, bound via **System-Assigned Managed Identity** (`Key Vault Secrets User`)
+- **Azure Log Analytics Workspace** (`law-accesscore-1a84ae`) for end-to-end execution trace logs
 
 ```bash
 # Sign in once (use --use-device-code if browser callback is blocked)
