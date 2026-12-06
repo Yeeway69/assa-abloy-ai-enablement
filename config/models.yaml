@@ -12,7 +12,6 @@ models:
     input_cost_per_mtok: 2.00
     output_cost_per_mtok: 10.00
     max_tokens: 1200
-    temperature: 0.0
     notes: "High-capability tier for nuanced synthesis, ambiguity, and baseline benchmarks."
 
   haiku:
@@ -21,7 +20,6 @@ models:
     input_cost_per_mtok: 0.10
     output_cost_per_mtok: 0.50
     max_tokens: 800
-    temperature: 0.0
     notes: "20x lower-cost tier for structured intake classification, parsing, and triage."
 
 profiles:

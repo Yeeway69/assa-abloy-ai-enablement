@@ -30,8 +30,10 @@ from accesscore.schemas import LLMUsageRecord  # noqa: E402
 
 logger = logging.getLogger("accesscore.gateway")
 
-# Keep LiteLLM console output structured through our application logger.
+# Keep LiteLLM console output structured through our application logger, and drop
+# model-unsupported params (e.g. temperature=0 on Claude 5.5 thinking models).
 litellm.suppress_debug_info = True
+litellm.drop_params = True
 
 
 class SpendCapExceededError(RuntimeError):
@@ -48,7 +50,7 @@ class ModelSpec(BaseModel):
     input_cost_per_mtok: float = Field(ge=0.0)
     output_cost_per_mtok: float = Field(ge=0.0)
     max_tokens: int = Field(default=1024, ge=64)
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     notes: str = ""
 
 
@@ -244,8 +246,9 @@ class ModelGateway:
                     "model": model_name,
                     "messages": trimmed_messages,
                     "max_tokens": spec.max_tokens,
-                    "temperature": spec.temperature,
                 }
+                if spec.temperature is not None:
+                    call_kwargs["temperature"] = spec.temperature
                 if tools:
                     call_kwargs["tools"] = tools
                     if tool_choice:
