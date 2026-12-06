@@ -30,11 +30,12 @@ SUFFIX="${AZURE_SUFFIX:-$(python3 -c 'import hashlib,os; print(hashlib.sha256(os
 
 LAW_NAME="law-accesscore-${SUFFIX}"
 KV_NAME="kv-accesscore-${SUFFIX}"
-PG_SERVER="pg-accesscore-${SUFFIX}"
+PG_SERVER="pg-accesscore-sp-${SUFFIX}"
 PG_ADMIN="acadmin"
 PG_DB="accesscore"
 ENV_NAME="cae-accesscore-${SUFFIX}"
 APP_NAME="ca-accesscore"
+IMAGE_REF="${AZURE_CONTAINER_IMAGE:-ghcr.io/yeeway69/assa-abloy-ai-enablement:latest}"
 
 echo "=== Deploying AccessCore to Azure ($LOCATION / $RG) ==="
 
@@ -51,11 +52,13 @@ for ns in Microsoft.App Microsoft.OperationalInsights Microsoft.ContainerRegistr
 done
 
 echo "3/7 Creating Log Analytics Workspace ($LAW_NAME)..."
-az monitor log-analytics workspace create \
-  --resource-group "$RG" \
-  --workspace-name "$LAW_NAME" \
-  --location "$LOCATION" \
-  --output none
+if ! az monitor log-analytics workspace show --resource-group "$RG" --workspace-name "$LAW_NAME" >/dev/null 2>&1; then
+  az monitor log-analytics workspace create \
+    --resource-group "$RG" \
+    --workspace-name "$LAW_NAME" \
+    --location "$LOCATION" \
+    --output none
+fi
 
 LAW_ID=$(az monitor log-analytics workspace show \
   --resource-group "$RG" --workspace-name "$LAW_NAME" --query customerId -o tsv)
@@ -63,12 +66,14 @@ LAW_KEY=$(az monitor log-analytics workspace get-shared-keys \
   --resource-group "$RG" --workspace-name "$LAW_NAME" --query primarySharedKey -o tsv)
 
 echo "4/7 Provisioning Azure Key Vault ($KV_NAME, RBAC-enabled)..."
-az keyvault create \
-  --name "$KV_NAME" \
-  --resource-group "$RG" \
-  --location "$LOCATION" \
-  --enable-rbac-authorization true \
-  --output none
+if ! az keyvault show --name "$KV_NAME" --resource-group "$RG" >/dev/null 2>&1; then
+  az keyvault create \
+    --name "$KV_NAME" \
+    --resource-group "$RG" \
+    --location "$LOCATION" \
+    --enable-rbac-authorization true \
+    --output none
+fi
 
 KV_ID=$(az keyvault show --name "$KV_NAME" --resource-group "$RG" --query id -o tsv)
 SIGNED_IN_OID=$(az ad signed-in-user show --query id -o tsv)
@@ -79,44 +84,64 @@ az role assignment create \
   --scope "$KV_ID" \
   --output none || true
 
-echo "5/7 Provisioning Azure Database for PostgreSQL Flexible Server ($PG_SERVER, B1ms Free Tier)..."
+echo "5/7 Provisioning Azure Database for PostgreSQL Flexible Server ($PG_SERVER, B1ms)..."
 PG_PASSWORD="${AZURE_PG_PASSWORD:-$(python3 -c 'import secrets; print("Ac!" + secrets.token_urlsafe(18))')}"
+# Clean up any previously failed stub from swedencentral if present
+az postgres flexible-server delete --resource-group "$RG" --name "pg-accesscore-${SUFFIX}" --yes >/dev/null 2>&1 || true
 if ! az postgres flexible-server show --resource-group "$RG" --name "$PG_SERVER" >/dev/null 2>&1; then
-  az postgres flexible-server create \
-    --resource-group "$RG" \
-    --name "$PG_SERVER" \
-    --location "$LOCATION" \
-    --tier Burstable \
-    --sku-name Standard_B1ms \
-    --storage-size 32 \
-    --version 16 \
-    --admin-user "$PG_ADMIN" \
-    --admin-password "$PG_PASSWORD" \
-    --public-access 0.0.0.0 \
-    --yes \
-    --output none
+  PG_CREATED=false
+  for pg_loc in "${AZURE_PG_LOCATION:-spaincentral}" northeurope francecentral uksouth; do
+    CANDIDATE_SERVER="pg-accesscore-${pg_loc:0:2}-${SUFFIX}"
+    echo "  Trying PostgreSQL Flexible Server '$CANDIDATE_SERVER' (Standard_B1ms) in '$pg_loc'..."
+    if az postgres flexible-server create \
+      --resource-group "$RG" \
+      --name "$CANDIDATE_SERVER" \
+      --location "$pg_loc" \
+      --tier Burstable \
+      --sku-name Standard_B1ms \
+      --storage-size 32 \
+      --version 16 \
+      --admin-user "$PG_ADMIN" \
+      --admin-password "$PG_PASSWORD" \
+      --public-access 0.0.0.0 \
+      --yes \
+      --output none; then
+      PG_SERVER="$CANDIDATE_SERVER"
+      echo "  ✓ PostgreSQL provisioned: $PG_SERVER in '$pg_loc'"
+      PG_CREATED=true
+      break
+    else
+      echo "  Region '$pg_loc' unavailable for Standard_B1ms, trying next region..."
+      az postgres flexible-server delete --resource-group "$RG" --name "$CANDIDATE_SERVER" --yes >/dev/null 2>&1 || true
+    fi
+  done
+  if [[ "$PG_CREATED" != "true" ]]; then
+    echo "ERROR: Could not provision PostgreSQL Flexible Server in any candidate region." >&2
+    exit 1
+  fi
 fi
 
 az postgres flexible-server db create \
   --resource-group "$RG" \
   --server-name "$PG_SERVER" \
-  --database-name "$PG_DB" \
+  --name "$PG_DB" \
   --output none || true
 
 PG_HOST=$(az postgres flexible-server show \
   --resource-group "$RG" --name "$PG_SERVER" --query fullyQualifiedDomainName -o tsv)
 DATABASE_URL_AZURE="postgresql://${PG_ADMIN}:${PG_PASSWORD}@${PG_HOST}:5432/${PG_DB}?sslmode=require"
 
-echo "6/7 Storing secrets in Azure Key Vault (waiting briefly for RBAC propagation)..."
-sleep 10
+echo "6/7 Storing secrets in Azure Key Vault (idempotent)..."
 az keyvault secret set --vault-name "$KV_NAME" --name "anthropic-api-key" --value "$ANTHROPIC_API_KEY" --output none
-az keyvault secret set --vault-name "$KV_NAME" --name "database-url" --value "$DATABASE_URL_AZURE" --output none
+if ! az keyvault secret show --vault-name "$KV_NAME" --name "database-url" >/dev/null 2>&1; then
+  az keyvault secret set --vault-name "$KV_NAME" --name "database-url" --value "$DATABASE_URL_AZURE" --output none
+fi
 
 KV_URI=$(az keyvault show --name "$KV_NAME" --resource-group "$RG" --query properties.vaultUri -o tsv)
 ANTHROPIC_SECRET_URI="${KV_URI}secrets/anthropic-api-key"
 DATABASE_SECRET_URI="${KV_URI}secrets/database-url"
 
-echo "7/7 Building container image in Azure Cloud (ACR Tasks) and deploying Container App..."
+echo "7/7 Deploying Container App ($APP_NAME) from GHCR image ($IMAGE_REF)..."
 if ! az containerapp env show --name "$ENV_NAME" --resource-group "$RG" >/dev/null 2>&1; then
   az containerapp env create \
     --name "$ENV_NAME" \
@@ -127,22 +152,37 @@ if ! az containerapp env show --name "$ENV_NAME" --resource-group "$RG" >/dev/nu
     --output none
 fi
 
-az containerapp up \
-  --name "$APP_NAME" \
-  --resource-group "$RG" \
-  --location "$LOCATION" \
-  --environment "$ENV_NAME" \
-  --source . \
-  --ingress external \
-  --target-port 8000 \
-  --output none
+if ! az containerapp show --name "$APP_NAME" --resource-group "$RG" >/dev/null 2>&1; then
+  az containerapp create \
+    --name "$APP_NAME" \
+    --resource-group "$RG" \
+    --environment "$ENV_NAME" \
+    --image "$IMAGE_REF" \
+    --ingress external \
+    --target-port 8000 \
+    --min-replicas 0 \
+    --max-replicas 3 \
+    --system-assigned \
+    --env-vars \
+      "MODEL_PROFILE=optimized" \
+      "SPEND_CAP_USD=15.00" \
+      "LOG_LEVEL=INFO" \
+    --output none
+fi
 
 echo "Configuring System-Assigned Managed Identity + Key Vault secret references..."
-PRINCIPAL_ID=$(az containerapp identity assign \
+PRINCIPAL_ID=$(az containerapp identity show \
   --name "$APP_NAME" \
   --resource-group "$RG" \
-  --system-assigned \
   --query principalId -o tsv)
+
+if [[ -z "$PRINCIPAL_ID" ]]; then
+  PRINCIPAL_ID=$(az containerapp identity assign \
+    --name "$APP_NAME" \
+    --resource-group "$RG" \
+    --system-assigned \
+    --query principalId -o tsv)
+fi
 
 az role assignment create \
   --role "Key Vault Secrets User" \
@@ -151,7 +191,8 @@ az role assignment create \
   --scope "$KV_ID" \
   --output none || true
 
-sleep 10
+echo "Waiting 20s for Azure RBAC propagation before binding Key Vault secret refs..."
+sleep 20
 
 az containerapp secret set \
   --name "$APP_NAME" \
@@ -164,6 +205,7 @@ az containerapp secret set \
 az containerapp update \
   --name "$APP_NAME" \
   --resource-group "$RG" \
+  --image "$IMAGE_REF" \
   --min-replicas 0 \
   --max-replicas 3 \
   --set-env-vars \
