@@ -11,20 +11,20 @@ models:
     fallback_model: anthropic/claude-sonnet-4-6
     input_cost_per_mtok: 2.00
     output_cost_per_mtok: 10.00
-    max_tokens: 1200
-    notes: "High-capability tier for nuanced synthesis, ambiguity, and baseline benchmarks."
+    max_tokens: 4096
+    notes: "High-capability tier for nuanced synthesis, low-confidence escalation, and baseline benchmarks."
 
   haiku:
     litellm_model: anthropic/claude-haiku-5-5
     fallback_model: anthropic/claude-haiku-4-5
     input_cost_per_mtok: 0.10
     output_cost_per_mtok: 0.50
-    max_tokens: 800
-    notes: "20x lower-cost tier for structured intake classification, parsing, and triage."
+    max_tokens: 2400
+    notes: "20x lower-cost tier for structured intake classification, parsing, planning, and clear evidence synthesis."
 
 profiles:
   baseline:
-    description: "Unoptimized baseline: high-capability Sonnet tier for every step with full context."
+    description: "Unoptimized baseline: high-capability Sonnet tier for every step with full context and no cache."
     context_max_chars: 16000
     enable_cache: false
     task_routes:
@@ -32,13 +32,15 @@ profiles:
       incident_parse: sonnet
       incident_plan: sonnet
       incident_synthesize: sonnet
+      incident_synthesize_deep: sonnet
 
   optimized:
-    description: "Cost-optimized routing: Haiku for structured classification/parsing/planning, Sonnet only for nuanced root-cause synthesis, plus context trimming and response caching."
+    description: "Cost-optimized adaptive routing: Haiku for classification, parsing, planning, and clear synthesis; automatic Sonnet escalation (incident_synthesize_deep) only for low-confidence or conflicting incidents; plus context trimming and response caching."
     context_max_chars: 6000
     enable_cache: true
     task_routes:
       change_classify: haiku
       incident_parse: haiku
       incident_plan: haiku
-      incident_synthesize: sonnet
+      incident_synthesize: haiku
+      incident_synthesize_deep: sonnet

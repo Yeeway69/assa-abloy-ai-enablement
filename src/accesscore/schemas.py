@@ -69,8 +69,8 @@ class RiskClassification(BaseModel):
     """Structured LLM output for change risk enrichment."""
 
     risk_level: RiskLevel
-    blast_radius: str = Field(min_length=2, max_length=200)
-    summary: str = Field(min_length=5, max_length=600)
+    blast_radius: str = Field(min_length=2, max_length=600)
+    summary: str = Field(min_length=5, max_length=1200)
     recommended_checks: list[str] = Field(default_factory=list)
     ai_suggests_auto_approve: bool = False
 

@@ -55,12 +55,12 @@ CLASSIFY_SYSTEM_PROMPT = """You are an AI risk triage assistant for AccessCore, 
 Analyze the incoming engineering change request and return ONLY a valid JSON object matching:
 {
   "risk_level": "low" | "medium" | "high" | "critical",
-  "blast_radius": "<concise affected scope>",
-  "summary": "<1-2 sentence technical summary>",
+  "blast_radius": "<concise affected scope, <= 120 chars>",
+  "summary": "<1-2 concise sentences, <= 300 chars>",
   "recommended_checks": ["<check_name>", ...],
   "ai_suggests_auto_approve": true | false
 }
-Be conservative on production authentication, firmware, access-policy, or schema changes."""
+Be conservative on production authentication, firmware, access-policy, breaking API, or schema changes."""
 
 
 class TransientRolloutError(RuntimeError):

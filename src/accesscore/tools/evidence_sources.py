@@ -366,22 +366,30 @@ class SyntheticEvidenceToolbox:
 
     def _search(self, source: str, service: str = "", query: str = "") -> list[dict[str, Any]]:
         svc_norm = service.strip().lower()
-        tokens = [t.lower() for t in query.replace(",", " ").replace("_", " ").split() if len(t) >= 2]
-        scored: list[tuple[int, EvidenceRecord]] = []
+        stop_words = {"the", "and", "for", "with", "from", "after", "errors", "error", "alert", "issue"}
+        tokens = [
+            t.lower()
+            for t in query.replace(",", " ").replace("_", " ").split()
+            if len(t) >= 2 and t.lower() not in stop_words
+        ]
+        scored: list[tuple[int, bool, EvidenceRecord]] = []
         for rec in self._records:
             if rec.source != source:
                 continue
-            score = 0
+            svc_match = bool(svc_norm and svc_norm in rec.service.lower())
+            # For technical telemetry/logs/config, when a specific service is requested,
+            # never leak unrelated services' records into the investigation context.
+            if svc_norm and source != "runbooks" and not svc_match:
+                continue
+            score = 4 if svc_match else 0
             haystack = f"{rec.service} {' '.join(rec.tags)} {rec.summary} {rec.content}".lower()
-            if svc_norm and svc_norm in rec.service.lower():
-                score += 4
             for tok in tokens:
                 if tok in haystack:
                     score += 2
             if score > 0:
-                scored.append((score, rec))
-        scored.sort(key=lambda pair: (-pair[0], pair[1].evidence_id))
-        return [rec.to_dict() for _, rec in scored[:5]]
+                scored.append((score, svc_match, rec))
+        scored.sort(key=lambda triple: (-triple[0], triple[2].evidence_id))
+        return [rec.to_dict() for _, _, rec in scored[:5]]
 
     def query_application_logs(self, service: str = "", query: str = "") -> list[dict[str, Any]]:
         """Read-only search over application error & deployment logs."""

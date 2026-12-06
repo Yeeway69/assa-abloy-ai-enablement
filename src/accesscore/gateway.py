@@ -246,6 +246,7 @@ class ModelGateway:
                     "model": model_name,
                     "messages": trimmed_messages,
                     "max_tokens": spec.max_tokens,
+                    "timeout": 60,
                 }
                 if spec.temperature is not None:
                     call_kwargs["temperature"] = spec.temperature
@@ -360,4 +361,31 @@ class ModelGateway:
             scenario=scenario,
             profile=profile,
         )
-        return _extract_json_block(resp.content), resp.usage
+        try:
+            return _extract_json_block(resp.content), resp.usage
+        except (json.JSONDecodeError, ValueError) as exc:
+            logger.warning(
+                "litellm_json_parse_retry run_id=%s task=%s err=%s",
+                run_id,
+                task,
+                exc,
+            )
+            repair_resp = self.complete(
+                task=task,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Your previous reply was truncated or invalid JSON. "
+                            "Return ONLY a single compact, strictly valid JSON object "
+                            "matching the schema, keeping every string short (<= 140 chars)."
+                        ),
+                    },
+                ],
+                run_id=run_id,
+                scenario=scenario,
+                profile=profile,
+            )
+            return _extract_json_block(repair_resp.content), repair_resp.usage

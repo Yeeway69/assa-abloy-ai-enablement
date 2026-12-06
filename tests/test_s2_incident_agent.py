@@ -148,10 +148,10 @@ def test_s2_corroborated_root_cause_uses_multiple_sources_and_validation(tmp_pat
     assert report.fabricated_citations_caught == []
     assert all(a.auto_executed is False for a in report.recommended_actions)
     assert all(a.requires_engineer_review is True for a in report.recommended_actions)
-    # Optimized routing proof: parse/plan use Haiku, synthesize uses Sonnet!
+    # Optimized adaptive routing proof: high-confidence corroborated incident stays on Haiku (20x cheaper)
     models_used = [u.litellm_model for u in report.llm_usage]
-    assert any("haiku" in m for m in models_used)
-    assert any("sonnet" in m for m in models_used)
+    assert len(models_used) == 3
+    assert all("haiku" in m for m in models_used)
     svc.close()
 
 
@@ -292,4 +292,8 @@ def test_s2_escalates_on_out_of_authority_hsm_incident(tmp_path: Path) -> None:
     assert report.escalated is True
     assert report.escalation_reason is not None and "authority" in report.escalation_reason.lower()
     assert all(a.auto_executed is False for a in report.recommended_actions)
+    # Adaptive escalation proof: escalated/ambiguous case upgrades to Sonnet for deep verification
+    models_used = [u.litellm_model for u in report.llm_usage]
+    assert any("haiku" in m for m in models_used)
+    assert any("sonnet" in m for m in models_used)
     svc.close()

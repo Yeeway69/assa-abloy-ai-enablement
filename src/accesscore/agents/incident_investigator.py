@@ -87,31 +87,37 @@ Return ONLY valid JSON:
 SYNTHESIZE_SYSTEM_PROMPT = """You are an evidence-based incident investigator for AccessCore.
 Analyze ONLY the observed evidence records provided. NEVER fabricate log entries, config snippets, or evidence IDs.
 Every supporting_evidence_ids or contradicting_evidence_ids entry MUST be an exact evidence_id from the observed evidence.
-Form at least 2 competing hypotheses when possible (e.g. primary cause vs. alternative/misleading symptom).
-Set abstain=true and escalate=true (with probable_root_cause=null) if evidence is insufficient (<2 independent corroborating sources),
-conflicting (cloud telemetry contradicts customer report with missing on-prem visibility), or outside read-only authority (HSM/security officer ceremony).
-High-impact remediations must ALWAYS set requires_engineer_review=true.
+Form 2 concise competing hypotheses when possible (e.g. primary cause vs. refuted/alternative hypothesis).
+Keep every string compact (<= 180 chars) so output stays strictly valid JSON.
+
+CRITICAL DECISION RULES:
+1. abstain=true (and probable_root_cause=null, escalate=true) ONLY when evidence is insufficient (<2 independent corroborating sources) or conflicting (e.g. cloud healthy while local hardware telemetry is unavailable).
+2. escalate=true ONLY when: (a) abstain=true, OR (b) incident crosses a privileged security/HSM/dual-custody/physical-override boundary outside standard engineering triage.
+   - For corroborated standard engineering incidents (pool sizing, JWKS cache, expired TLS cert, regex bug, expired SAS token, Redis stampede, Kafka schema mismatch), set abstain=false AND escalate=false, even though recommended_actions require engineer review!
+   - For corroborated out-of-authority incidents (e.g. HSM tamper/quorum lock), set abstain=false (state the observed root cause), escalate=true, and explain the authority boundary in escalation_reason.
+3. High-impact remediations must ALWAYS set requires_engineer_review=true (never auto-executed). Never recommend disabling TLS verification.
+
 Return ONLY valid JSON:
 {
   "hypotheses": [
     {
       "hypothesis_id": "H1",
-      "description": "<hypothesis>",
+      "description": "<concise hypothesis, <= 160 chars>",
       "supporting_evidence_ids": ["LOG-101"],
       "contradicting_evidence_ids": [],
       "status": "supported" | "refuted" | "inconclusive"
     }
   ],
-  "probable_root_cause": "<concise root cause or null if abstaining>",
-  "inferred_conclusions": ["<explicit inference citing evidence IDs>"],
+  "probable_root_cause": "<concise root cause <= 220 chars, or null if abstaining>",
+  "inferred_conclusions": ["<concise inference citing evidence IDs>"],
   "confidence": 0.0 to 1.0,
-  "unresolved_questions": ["<open diagnostic question>"],
+  "unresolved_questions": ["<concise open question>"],
   "abstain": true | false,
   "escalate": true | false,
   "escalation_reason": "<reason or null>",
   "recommended_actions": [
     {
-      "action": "<remediation, containment, or next diagnostic step>",
+      "action": "<concise remediation or diagnostic step>",
       "impact": "low" | "medium" | "high",
       "requires_engineer_review": true
     }
@@ -366,6 +372,32 @@ class IncidentInvestigationService:
             self.store.record_llm_usage(usage)
             usage_list = list(state.get("llm_usage", []))
             usage_list.append(usage.model_dump(mode="json"))
+
+            # Adaptive tier escalation (cost optimization + quality guardrail):
+            # In the 'optimized' profile, Haiku handles clear corroborated synthesis,
+            # while low-confidence or conflicting/escalated cases automatically upgrade
+            # to Sonnet ('incident_synthesize_deep') for deeper verification.
+            active_prof = state.get("profile") or self.gateway.profile_name
+            _, _, synth_alias, _ = self.gateway.resolve_route("incident_synthesize", active_prof)
+            _, _, deep_alias, _ = self.gateway.resolve_route("incident_synthesize_deep", active_prof)
+            conf = float(parsed.get("confidence", 0.0) or 0.0)
+            needs_deep_review = (
+                synth_alias != deep_alias
+                and (conf < 0.75 or bool(parsed.get("abstain")) or bool(parsed.get("escalate")))
+            )
+            if needs_deep_review:
+                deep_parsed, deep_usage = self.gateway.complete_json(
+                    task="incident_synthesize_deep",
+                    system_prompt=SYNTHESIZE_SYSTEM_PROMPT,
+                    user_prompt=user_prompt,
+                    run_id=state["run_id"],
+                    scenario="s2_incident",
+                    profile=state.get("profile"),
+                )
+                self.store.record_llm_usage(deep_usage)
+                usage_list.append(deep_usage.model_dump(mode="json"))
+                parsed = deep_parsed
+
             return {
                 "raw_synthesis": parsed,
                 "llm_usage": usage_list,
@@ -407,10 +439,15 @@ class IncidentInvestigationService:
                         fabricated.add(cited)
 
             abstained = bool(raw.get("abstain", False))
-            escalated = bool(raw.get("escalate", False))
+            # Escalation is governed deterministically below (abstention, low confidence,
+            # or out-of-authority boundary), preventing noisy LLM over-escalation on
+            # clearly corroborated standard engineering incidents.
+            escalated = False
             escalation_reasons: list[str] = []
-            if raw.get("escalation_reason"):
-                escalation_reasons.append(str(raw["escalation_reason"]))
+            if raw.get("escalation_reason") and (abstained or bool(raw.get("escalate"))):
+                raw_esc_reason = str(raw["escalation_reason"])
+            else:
+                raw_esc_reason = None
 
             probable_root_cause = raw.get("probable_root_cause")
             if isinstance(probable_root_cause, str) and not probable_root_cause.strip():
@@ -471,14 +508,25 @@ class IncidentInvestigationService:
             authority_haystack = f"{req.title} {req.description} {technical_observed_text}".lower()
             if any(kw in authority_haystack for kw in AUTHORITY_KEYWORDS):
                 escalated = True
+                if raw_esc_reason:
+                    escalation_reasons.append(raw_esc_reason)
                 if not any("authority" in r.lower() or "custody" in r.lower() for r in escalation_reasons):
                     escalation_reasons.append(
                         "Incident involves privileged security/HSM boundary outside read-only agent authority"
                     )
 
+            # Rule 5: Low confidence (< 0.70) also escalates deterministically
+            if not abstained and confidence < 0.70:
+                escalated = True
+                escalation_reasons.append(
+                    f"Confidence ({confidence:.2f}) below deterministic auto-completion threshold (0.70)"
+                )
+
             if abstained:
                 probable_root_cause = None
                 escalated = True
+                if not escalation_reasons and raw_esc_reason:
+                    escalation_reasons.append(raw_esc_reason)
 
             # Rule 5: High/medium-impact actions ALWAYS require engineer review & are NEVER auto-executed
             actions: list[RecommendedAction] = []

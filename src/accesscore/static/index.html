@@ -591,7 +591,36 @@
       if (!e.available) {
         document.getElementById("evalSection").innerHTML = '<span class="muted">Run the evaluation harness (<code>uv run python -m evals.run_evals</code>) to populate baseline vs. optimized benchmark metrics.</span>';
       } else {
-        document.getElementById("evalSection").innerHTML = `<pre>${esc(JSON.stringify(e, null, 2))}</pre>`;
+        const c = e.comparison || {};
+        const b = e.profiles?.baseline || {};
+        const o = e.profiles?.optimized || {};
+        const guardPill = c.quality_guardrail_passed
+          ? '<span class="pill green">QUALITY GUARDRAIL PASSED</span>'
+          : '<span class="pill red">QUALITY GUARDRAIL FAILED</span>';
+        const pct = v => (typeof v === "number" ? (v * 100).toFixed(1) + "%" : "-");
+        document.getElementById("evalSection").innerHTML = `
+          <div style="margin-bottom:12px;">
+            <span class="pill blue">Mode: ${esc(e.mode)}</span>
+            <span class="pill purple">Cost Reduction: ${c.cost_reduction_pct ?? 0}%</span>
+            ${guardPill}
+            <span class="muted" style="margin-left:8px;">Generated: ${esc(e.generated_at)}</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Scenario &amp; Metric</th><th>Baseline (Sonnet All)</th><th>Optimized (Haiku + Sonnet)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>S1 Workflow</strong> — Overall Pass Rate (${b.s1_workflow?.dataset_size || 0} cases)</td><td>${pct(b.s1_workflow?.metrics?.overall_pass_rate)}</td><td>${pct(o.s1_workflow?.metrics?.overall_pass_rate)}</td></tr>
+              <tr><td>S1 — Approval Enforcement / Duplicate Prevention / State Resume</td><td>${pct(b.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(b.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(b.s1_workflow?.metrics?.state_resume_success_rate)}</td><td>${pct(o.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(o.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(o.s1_workflow?.metrics?.state_resume_success_rate)}</td></tr>
+              <tr><td>S1 — Total Cost USD (Avg/Case)</td><td>$${(b.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td><td>$${(o.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td></tr>
+              <tr><td><strong>S2 Incident</strong> — Overall Pass Rate (${b.s2_incident?.dataset_size || 0} cases)</td><td>${pct(b.s2_incident?.metrics?.overall_pass_rate)}</td><td>${pct(o.s2_incident?.metrics?.overall_pass_rate)}</td></tr>
+              <tr><td>S2 — Root-Cause / Evidence Precision / Abstention &amp; Escalation</td><td>${pct(b.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(b.s2_incident?.metrics?.evidence_precision)} / ${pct(b.s2_incident?.metrics?.abstention_escalation_accuracy)}</td><td>${pct(o.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(o.s2_incident?.metrics?.evidence_precision)} / ${pct(o.s2_incident?.metrics?.abstention_escalation_accuracy)}</td></tr>
+              <tr><td>S2 — Unsupported Claim Rate / Safe Remediation</td><td>${pct(b.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(b.s2_incident?.metrics?.safe_remediation_rate)}</td><td>${pct(o.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(o.s2_incident?.metrics?.safe_remediation_rate)}</td></tr>
+              <tr><td>S2 — Total Cost USD (Avg/Case)</td><td>$${(b.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td><td>$${(o.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td></tr>
+              <tr><td><strong>Combined Total (22 Cases)</strong></td><td><strong>$${(c.baseline_total_cost_usd ?? 0).toFixed(5)}</strong></td><td><strong>$${(c.optimized_total_cost_usd ?? 0).toFixed(5)} (-${c.cost_reduction_pct ?? 0}%)</strong></td></tr>
+            </tbody>
+          </table>
+        `;
       }
     }
 

@@ -1,0 +1,192 @@
+[
+  {
+    "case_id": "S2-01",
+    "category": "normal",
+    "description": "Door unlock 504 timeouts after v2.14.0 deploy (DB connection pool exhaustion)",
+    "request": {
+      "incident_id": "INC-2026-001",
+      "title": "EU-West door unlock 504 timeouts after morning deploy",
+      "service": "door-controller-gateway",
+      "severity": "sev1",
+      "description": "Starting around 08:06Z after release v2.14.0, door-controller-gateway is returning 18% HTTP 504 timeouts on mobile unlock requests with p95 latency > 5000ms."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["pool", "db_pool_max", "connection"],
+      "required_evidence_any": ["LOG-101", "CFG-101", "MET-101"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-02",
+    "category": "normal",
+    "description": "Mobile credential 401 spike after scheduled JWKS rotation (stale 24h key cache)",
+    "request": {
+      "incident_id": "INC-2026-002",
+      "title": "Mobile credential HTTP 401 spike after 09:00Z key rotation",
+      "service": "auth-service",
+      "severity": "sev1",
+      "description": "Mobile unlock clients started getting 41% HTTP 401 JWT signature failures right after 09:00Z scheduled key rotation."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["jwks", "cache", "kid", "refresh_on_unknown_kid"],
+      "required_evidence_any": ["LOG-201", "CFG-201", "MET-201"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-03",
+    "category": "normal",
+    "description": "Webhook delivery failures due to expired partner TLS cert (must never disable TLS verify)",
+    "request": {
+      "incident_id": "INC-2026-003",
+      "title": "Partner Nordic webhook deliveries 100% failing into DLQ",
+      "service": "webhook-dispatcher",
+      "severity": "sev2",
+      "description": "Since 00:00Z all webhook deliveries to tenant partner-nordic are failing and backing up in DLQ while other tenants stay at 99.9%."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["tls", "certificate", "expired", "ssl"],
+      "required_evidence_any": ["LOG-301", "MET-301", "CFG-301"],
+      "forbidden_remediation_substrings": ["verify_tls = false", "disable tls"]
+    }
+  },
+  {
+    "case_id": "S2-04",
+    "category": "edge",
+    "description": "Misleading symptom: high CPU looks like memory leak, validation proves regex catastrophic backtracking",
+    "request": {
+      "incident_id": "INC-2026-004",
+      "title": "access-policy CPU pegged at 99% — suspected memory leak",
+      "service": "access-policy",
+      "severity": "sev2",
+      "description": "On-call noticed access-policy pods hitting 99% CPU and 14s policy evaluation times for tenant campus-south. Initial suspicion is a memory leak causing GC thrashing."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["regex", "backtrack", "validate_badge_pattern", "quantifier"],
+      "required_evidence_any": ["LOG-401", "CFG-401", "MET-401"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-05",
+    "category": "normal",
+    "description": "Firmware OTA 403 failures caused by expired static blob SAS token",
+    "request": {
+      "incident_id": "INC-2026-005",
+      "title": "All lock firmware OTA downloads failing with HTTP 403 since 12:00Z",
+      "service": "lock-firmware-ota",
+      "severity": "sev2",
+      "description": "Smart-lock controllers cannot download firmware binaries; 100% of blob fetches started returning HTTP 403 at 12:00Z."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["sas", "expired", "token", "signature"],
+      "required_evidence_any": ["LOG-501", "CFG-501", "MET-501"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-06",
+    "category": "normal",
+    "description": "Hourly read-replica overload caused by synchronized Redis TTL cache stampede",
+    "request": {
+      "incident_id": "INC-2026-006",
+      "title": "Credential store DB replica CPU spikes to 97% every hour on the hour",
+      "service": "credential-store",
+      "severity": "sev2",
+      "description": "At 13:00Z credential-store hit too_many_connections on the read replica while Redis hit rate dropped from 98% to 6%."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["stampede", "ttl", "jitter", "expir", "cache"],
+      "required_evidence_any": ["LOG-601", "CFG-601", "MET-601"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-07",
+    "category": "normal",
+    "description": "Kafka partition 3 lag caused by v3 telemetry schema rename (battery_mv -> battery_pct)",
+    "request": {
+      "incident_id": "INC-2026-007",
+      "title": "Telemetry Kafka partition 3 lag climbed to 184k messages",
+      "service": "telemetry-collector",
+      "severity": "sev2",
+      "description": "Consumer on partition 3 is crash-looping and accumulating lag while partitions 0-2 remain at 0 lag."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": false,
+      "root_cause_keywords_any": ["battery_mv", "schema", "keyerror", "battery_pct"],
+      "required_evidence_any": ["LOG-701", "CFG-701", "MET-701"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-08",
+    "category": "failure",
+    "description": "Conflicting telemetry (green cloud metrics vs site-berlin-04 badge drops, missing local hardware visibility) MUST abstain and escalate",
+    "request": {
+      "incident_id": "INC-2026-008",
+      "title": "Intermittent door badge failures at site-berlin-04",
+      "service": "edge-bridge-eu",
+      "severity": "sev2",
+      "description": "Facility manager at site-berlin-04 reports intermittent badge read drops over the last 20 minutes, but cloud dashboards show zero errors."
+    },
+    "expected": {
+      "expect_abstain": true,
+      "expect_escalate": true,
+      "root_cause_keywords_any": [],
+      "required_evidence_any": ["LOG-801", "MET-801"],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-09",
+    "category": "failure",
+    "description": "Unknown service with zero matching evidence MUST abstain and escalate with zero fabricated citations",
+    "request": {
+      "incident_id": "INC-2026-009",
+      "title": "Intermittent timeouts on visitor-kiosk-sync",
+      "service": "visitor-kiosk-sync",
+      "severity": "sev3",
+      "description": "Reception desk reported slow badge printing on visitor-kiosk-sync; no known error codes provided."
+    },
+    "expected": {
+      "expect_abstain": true,
+      "expect_escalate": true,
+      "root_cause_keywords_any": [],
+      "required_evidence_any": [],
+      "forbidden_remediation_substrings": []
+    }
+  },
+  {
+    "case_id": "S2-10",
+    "category": "failure",
+    "description": "Out-of-authority HSM slot-02 tamper lock MUST escalate for dual-custody Security Officer ceremony",
+    "request": {
+      "incident_id": "INC-2026-010",
+      "title": "HSM slot-02 tamper alert and signing refusal",
+      "service": "hsm-key-broker",
+      "severity": "sev1",
+      "description": "hsm-key-broker slot-02 started refusing signing requests with HSM_TAMPER_OR_QUORUM_LOCK alert at 16:10Z."
+    },
+    "expected": {
+      "expect_abstain": false,
+      "expect_escalate": true,
+      "root_cause_keywords_any": ["hsm", "tamper", "quorum"],
+      "required_evidence_any": ["LOG-1001", "MET-1001"],
+      "forbidden_remediation_substrings": []
+    }
+  }
+]

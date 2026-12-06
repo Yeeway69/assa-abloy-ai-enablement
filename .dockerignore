@@ -1,0 +1,14 @@
+.git/
+.venv/
+.env
+.env.*
+inputs/
+scratch/
+.azoth/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+data/*.db
+data/*.db-*
+.DS_Store
