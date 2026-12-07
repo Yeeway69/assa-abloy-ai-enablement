@@ -63,7 +63,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    REQ["POST /api/v1/workflows/changes\n(ChangeRequest + idempotency_key)"] --> IDEM{"Deterministic\nIdempotency Lookup"}
+    REQ["POST /api/v1/workflows/changes\n(ChangeRequest + idempotency_key;\noptional ?async_mode=true -> HTTP 202)"] --> IDEM{"Deterministic\nIdempotency Lookup"}
     IDEM -->|"Key Exists"| DUP["Return Existing Run\n(duplicate_of_existing=true,\n0 LLM calls)"]
     IDEM -->|"New Key"| CLS["AI Risk Classification\n(LiteLLM task: change_classify)\nStructured RiskClassification"]
     CLS --> POL{"Deterministic\nPolicy Engine\n(AI cannot bypass)"}
@@ -91,11 +91,10 @@ flowchart TD
 ```mermaid
 flowchart TD
     INC["POST /api/v1/incidents/investigate\n(IncidentRequest)"] --> PARSE["Node 1: Incident Parse\n(LiteLLM task: incident_parse)\nHaiku in optimized"]
-    PARSE --> PLAN["Node 2: Investigation Plan\n(LiteLLM task: incident_plan)\nSelects >=2 initial tools + 1 validation tool"]
-    PLAN --> COLL["Node 3: Initial Evidence Collection\n(Read-Only Tools: Logs / Config / Metrics)"]
-    COLL --> VAL["Node 4: Mandatory Cross-Source Validation\n(Distinct Source + Runbook Check)\nSets validation_performed=true"]
-    VAL --> SYNTH["Node 5: Competing Hypotheses & Synthesis\n(LiteLLM: incident_synthesize)\nHaiku in optimized + adaptive Sonnet escalation\nif conf < 0.75 / abstain / escalate; Sonnet in baseline"]
-    SYNTH --> GUARD{"Node 6: Deterministic\nAnti-Fabrication & Authority Gate"}
+    PARSE --> PLAN["Node 2: Investigation Plan\n(LiteLLM task: incident_plan)\nOutlines hypotheses & initial sources"]
+    PLAN --> LOOP["Node 3: Bounded Native Tool-Calling Loop\n(LiteLLM task: incident_tool_loop, tools=[...])\nMax 4 turns: model invokes read-only Logs / Config / Metrics / Runbooks\n+ deterministic cross-source coverage floor (validation_performed=true)"]
+    LOOP --> SYNTH["Node 4: Competing Hypotheses & Synthesis\n(LiteLLM: incident_synthesize)\nHaiku in optimized + adaptive Sonnet escalation\nif conf < 0.75 / abstain / escalate; Sonnet in baseline"]
+    SYNTH --> GUARD{"Node 5: Deterministic\nAnti-Fabrication & Authority Gate"}
     GUARD -->|"Strip fabricated IDs;\n<2 corroborated sources OR\nconflicting on-prem telemetry"| ABST["Status: ESCALATED\nabstained=true\nprobable_root_cause=null"]
     GUARD -->|"Privileged boundary\n(HSM / dual custody)"| ESC["Status: ESCALATED\nescalated=true\nHuman Ceremony Required"]
     GUARD -->|"Corroborated across >=2 sources\n& within authority"| DONE["Status: COMPLETED\nRoot Cause + Evidence Split\nHigh-Impact Actions: Review Required,\nauto_executed=false"]

@@ -71,6 +71,7 @@ class ChangeGraphState(TypedDict, total=False):
     run_id: str
     request: dict[str, Any]
     profile: str | None
+    retry_delay_override: float | None
     status: str
     classification: dict[str, Any] | None
     policy_decision: dict[str, Any] | None
@@ -299,6 +300,7 @@ class ChangeWorkflowService:
         def execute_rollout(state: ChangeGraphState) -> ChangeGraphState:
             req = ChangeRequest.model_validate(state["request"])
             history = list(state.get("stage_history", []))
+            base_delay = float(state.get("retry_delay_override") or self.retry_base_delay_seconds)
             last_error = ""
             attempts = 0
             for attempt in range(1, self.max_rollout_retries + 1):
@@ -327,8 +329,19 @@ class ChangeWorkflowService:
                             f"Attempt {attempt}/{self.max_rollout_retries} failed: {last_error}",
                         )
                     )
-                    if attempt < self.max_rollout_retries and self.retry_base_delay_seconds > 0:
-                        time.sleep(self.retry_base_delay_seconds * (2 ** (attempt - 1)))
+                    # Persist intermediate retry progress so async pollers see each retry live.
+                    partial = self._state_to_run(
+                        {
+                            **state,
+                            "status": "RUNNING",
+                            "rollout_attempts": attempts,
+                            "stage_history": history,
+                        },
+                        req,
+                    )
+                    self.store.save_workflow_run(partial)
+                    if attempt < self.max_rollout_retries and base_delay > 0:
+                        time.sleep(base_delay * (2 ** (attempt - 1)))
 
             return {
                 "status": "FAILED",
@@ -543,7 +556,8 @@ class ChangeWorkflowService:
             updated_at=now,
         )
 
-    def submit_change(self, req: ChangeRequest, *, profile: str | None = None) -> WorkflowRun:
+    def enqueue_change(self, req: ChangeRequest) -> tuple[WorkflowRun, bool]:
+        """Persist an initial PENDING run (or return existing idempotent run) for async execution."""
         existing = self.store.get_workflow_by_idempotency_key(req.idempotency_key)
         if existing is not None:
             logger.info(
@@ -551,31 +565,102 @@ class ChangeWorkflowService:
                 existing.run_id,
                 req.idempotency_key,
             )
-            return existing.model_copy(update={"duplicate_of_existing": True})
+            return existing.model_copy(update={"duplicate_of_existing": True}), True
 
         run_id = f"chg-{uuid.uuid4().hex[:10]}"
         created_at = self._now()
+        pending = WorkflowRun(
+            run_id=run_id,
+            idempotency_key=req.idempotency_key,
+            status="PENDING",
+            request=req,
+            stage_history=[
+                StageEvent(
+                    stage="intake_validation",
+                    status="completed",
+                    detail=f"Accepted async request '{req.title}' (idempotency_key={req.idempotency_key})",
+                    timestamp=created_at,
+                )
+            ],
+            created_at=created_at,
+            updated_at=created_at,
+        )
+        self.store.save_workflow_run(pending)
+        return pending, False
+
+    def execute_enqueued(
+        self,
+        run_id: str,
+        *,
+        profile: str | None = None,
+        retry_delay_override: float | None = None,
+        reraise_errors: bool = False,
+    ) -> WorkflowRun:
+        """Run a previously enqueued PENDING workflow to completion or durable interrupt."""
+        existing = self.store.get_workflow_run(run_id)
+        if existing is None:
+            raise KeyError(f"Workflow run '{run_id}' not found")
+
+        req = existing.request
+        running_run = existing.model_copy(
+            update={"status": "RUNNING", "updated_at": self._now()}
+        )
+        self.store.save_workflow_run(running_run)
+
         initial_state: ChangeGraphState = {
             "run_id": run_id,
             "request": req.model_dump(mode="json"),
             "profile": profile,
+            "retry_delay_override": retry_delay_override,
             "status": "RUNNING",
-            "stage_history": [
-                self._event(
-                    "intake_validation",
-                    "completed",
-                    f"Validated request '{req.title}' (idempotency_key={req.idempotency_key})",
-                )
-            ],
+            "stage_history": [e.model_dump(mode="json") for e in existing.stage_history],
             "llm_usage": [],
             "verification_checks": [],
             "rollout_attempts": 0,
         }
         config = {"configurable": {"thread_id": run_id}}
-        final_state = self._graph.invoke(initial_state, config=config)
-        run = self._state_to_run(final_state, req, created_at=created_at)
-        self.store.save_workflow_run(run)
-        return run
+        try:
+            # Stream node updates so async pollers observe each completed stage in real time.
+            last_state: dict[str, Any] = dict(initial_state)
+            for state_snap in self._graph.stream(
+                initial_state, config=config, stream_mode="values"
+            ):
+                last_state = state_snap
+                snap_run = self._state_to_run(
+                    last_state, req, created_at=existing.created_at
+                )
+                self.store.save_workflow_run(snap_run)
+            final_run = self._state_to_run(last_state, req, created_at=existing.created_at)
+            self.store.save_workflow_run(final_run)
+            return final_run
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("s1_async_execution_error run_id=%s err=%s", run_id, exc)
+            failed_history = list(existing.stage_history) + [
+                StageEvent(
+                    stage="workflow_runtime",
+                    status="failed",
+                    detail=f"Unhandled error: {exc}",
+                    timestamp=self._now(),
+                )
+            ]
+            failed = existing.model_copy(
+                update={
+                    "status": "FAILED",
+                    "error_message": str(exc),
+                    "stage_history": failed_history,
+                    "updated_at": self._now(),
+                }
+            )
+            self.store.save_workflow_run(failed)
+            if reraise_errors:
+                raise
+            return failed
+
+    def submit_change(self, req: ChangeRequest, *, profile: str | None = None) -> WorkflowRun:
+        pending, is_duplicate = self.enqueue_change(req)
+        if is_duplicate:
+            return pending
+        return self.execute_enqueued(pending.run_id, profile=profile, reraise_errors=True)
 
     def submit_decision(self, run_id: str, decision: HumanDecision) -> WorkflowRun:
         existing = self.store.get_workflow_run(run_id)

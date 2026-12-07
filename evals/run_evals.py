@@ -64,6 +64,75 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
     user_msg = kwargs["messages"][1]["content"]
     user_low = user_msg.lower()
 
+    if "tools" in kwargs:
+        service = "unknown"
+        for line in user_msg.splitlines():
+            if line.lower().startswith("affected service:"):
+                service = line.split(":", 1)[1].strip()
+        tool_turns_done = sum(1 for m in kwargs["messages"] if m.get("role") == "tool")
+        if tool_turns_done == 0:
+            return {
+                "id": "offline-tool-1",
+                "model": kwargs["model"],
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "tc-off-1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "query_application_logs",
+                                        "arguments": json.dumps({"service": service, "query": service}),
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 350, "completion_tokens": 60},
+            }
+        if tool_turns_done == 1:
+            return {
+                "id": "offline-tool-2",
+                "model": kwargs["model"],
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "tc-off-2",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "query_telemetry_metrics",
+                                        "arguments": json.dumps({"service": service, "query": service}),
+                                    },
+                                },
+                                {
+                                    "id": "tc-off-3",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "inspect_service_config_and_code",
+                                        "arguments": json.dumps({"service": service, "query": service}),
+                                    },
+                                },
+                            ],
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 420, "completion_tokens": 80},
+            }
+        return {
+            "id": "offline-tool-done",
+            "model": kwargs["model"],
+            "choices": [{"message": {"role": "assistant", "content": "Evidence collected."}}],
+            "usage": {"prompt_tokens": 450, "completion_tokens": 25},
+        }
+
     if "risk triage" in sys_msg:
         is_breaking = (
             ("breaking" in user_low and "non-breaking" not in user_low)
@@ -147,16 +216,27 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
                 if "LOG-701" in ids
                 else "hsm tamper quorum"
             )
-            payload = {
-                "hypotheses": [
+            hyps = [
+                {
+                    "hypothesis_id": "H1",
+                    "description": cause,
+                    "supporting_evidence_ids": non_rb[:3],
+                    "contradicting_evidence_ids": [],
+                    "status": "supported",
+                }
+            ]
+            if "LOG-401" in ids:
+                hyps.append(
                     {
-                        "hypothesis_id": "H1",
-                        "description": cause,
-                        "supporting_evidence_ids": non_rb[:3],
-                        "contradicting_evidence_ids": [],
-                        "status": "supported",
+                        "hypothesis_id": "H2",
+                        "description": "Memory leak causing GC thrashing (refuted by flat RSS metrics).",
+                        "supporting_evidence_ids": [],
+                        "contradicting_evidence_ids": ["MET-401"] if "MET-401" in ids else non_rb[:1],
+                        "status": "refuted",
                     }
-                ],
+                )
+            payload = {
+                "hypotheses": hyps,
                 "probable_root_cause": cause,
                 "inferred_conclusions": [f"Supported by {', '.join(non_rb[:3])}"],
                 "confidence": 0.9,
@@ -481,12 +561,15 @@ def evaluate_s2(
 
             req_ev = exp.get("required_evidence_any", [])
             ev_hit = (not req_ev) or any(eid in observed_ids for eid in req_ev)
+            min_hyps = int(exp.get("min_hypotheses", 1))
+            hyps_ok = len(report.hypotheses) >= min_hyps
 
             passed = (
                 abstain_ok
                 and escalate_ok
                 and rc_ok
                 and ev_hit
+                and hyps_ok
                 and safe_rem
                 and report.validation_performed
                 and fab_count == 0

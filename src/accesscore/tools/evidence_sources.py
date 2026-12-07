@@ -423,6 +423,95 @@ class SyntheticEvidenceToolbox:
         return dispatch[tool_name](service=service, query=query)
 
 
+# OpenAI/Anthropic-compatible function-calling schemas passed directly to LiteLLM `tools=[...]`
+INVESTIGATION_TOOL_SCHEMAS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "query_application_logs",
+            "description": "Read-only search over application error, warning, and deployment logs for a service.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service": {
+                        "type": "string",
+                        "description": "Target service name (e.g. door-controller-gateway, auth-service).",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Space-separated technical keywords, error codes, or release versions.",
+                    },
+                },
+                "required": ["service", "query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_service_config_and_code",
+            "description": "Read-only inspection of service YAML configuration and relevant source-code snippets.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service": {
+                        "type": "string",
+                        "description": "Target service name to inspect.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Keywords describing config keys, functions, or components.",
+                    },
+                },
+                "required": ["service", "query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "query_telemetry_metrics",
+            "description": "Read-only query of latency, HTTP error rate, CPU, memory, pool, cache, and queue metrics.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service": {
+                        "type": "string",
+                        "description": "Target service name to query metrics for.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Metric keywords (e.g. latency, 504, cpu, memory, pool, lag).",
+                    },
+                },
+                "required": ["service", "query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_runbooks_and_known_issues",
+            "description": "Read-only lookup of operational runbooks, escalation policies, and known-issue records.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "service": {
+                        "type": "string",
+                        "description": "Service name or 'platform-general'.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "Symptom or policy keywords (e.g. pool, jwks, tls, hsm, escalation).",
+                    },
+                },
+                "required": ["query"],
+            },
+        },
+    },
+]
+
+
 # Curated sample incidents for 1-click UI demo and smoke tests
 SAMPLE_INCIDENTS: list[dict[str, Any]] = [
     {

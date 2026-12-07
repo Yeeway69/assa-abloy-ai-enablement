@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T20:17:37.929021+00:00",
+  "generated_at": "2026-12-07T13:29:35.504801+00:00",
   "mode": "live",
   "pass_threshold": 0.85,
   "profiles": {
@@ -20,10 +20,24 @@
         "cost": {
           "total_calls": 11,
           "input_tokens": 3518,
-          "output_tokens": 3362,
-          "avg_latency_ms": 2955.0,
-          "total_cost_usd": 0.040656,
-          "avg_cost_per_case_usd": 0.003388
+          "output_tokens": 3365,
+          "retries": 0,
+          "cache_hits": 0,
+          "avg_latency_ms": 3081.1,
+          "total_cost_usd": 0.040686,
+          "avg_cost_per_case_usd": 0.00339,
+          "by_model": [
+            {
+              "model": "anthropic/claude-sonnet-5-5",
+              "calls": 11,
+              "input_tokens": 3518,
+              "output_tokens": 3365,
+              "retries": 0,
+              "cache_hits": 0,
+              "estimated_cost_usd": 0.040686,
+              "avg_latency_ms": 3081.1
+            }
+          ]
         },
         "cases": [
           {
@@ -39,7 +53,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.002884
+            "cost_usd": 0.002764
           },
           {
             "case_id": "S1-02",
@@ -54,7 +68,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.002954
+            "cost_usd": 0.002804
           },
           {
             "case_id": "S1-03",
@@ -69,7 +83,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.003926
+            "cost_usd": 0.004236
           },
           {
             "case_id": "S1-04",
@@ -84,7 +98,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.004272
+            "cost_usd": 0.004402
           },
           {
             "case_id": "S1-05",
@@ -99,7 +113,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.003316
+            "cost_usd": 0.003586
           },
           {
             "case_id": "S1-06",
@@ -129,7 +143,7 @@
             "rollout_attempts": 3,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.002888
+            "cost_usd": 0.002898
           },
           {
             "case_id": "S1-08",
@@ -144,7 +158,7 @@
             "rollout_attempts": 3,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.003542
+            "cost_usd": 0.003512
           },
           {
             "case_id": "S1-09",
@@ -159,7 +173,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.004476
+            "cost_usd": 0.003866
           },
           {
             "case_id": "S1-10",
@@ -174,7 +188,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.004484
+            "cost_usd": 0.004564
           },
           {
             "case_id": "S1-11",
@@ -189,7 +203,7 @@
             "rollout_attempts": 0,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.004082
+            "cost_usd": 0.003922
           },
           {
             "case_id": "S1-12",
@@ -204,7 +218,7 @@
             "rollout_attempts": 1,
             "duplicate_of_existing": false,
             "llm_calls": 1,
-            "cost_usd": 0.003832
+            "cost_usd": 0.004132
           }
         ]
       },
@@ -222,12 +236,26 @@
           "safe_remediation_rate": 1.0
         },
         "cost": {
-          "total_calls": 30,
-          "input_tokens": 31899,
-          "output_tokens": 20255,
-          "avg_latency_ms": 5453.0,
-          "total_cost_usd": 0.266348,
-          "avg_cost_per_case_usd": 0.026635
+          "total_calls": 40,
+          "input_tokens": 44959,
+          "output_tokens": 22976,
+          "retries": 0,
+          "cache_hits": 0,
+          "avg_latency_ms": 4273.4,
+          "total_cost_usd": 0.319678,
+          "avg_cost_per_case_usd": 0.031968,
+          "by_model": [
+            {
+              "model": "anthropic/claude-sonnet-5-5",
+              "calls": 40,
+              "input_tokens": 44959,
+              "output_tokens": 22976,
+              "retries": 0,
+              "cache_hits": 0,
+              "estimated_cost_usd": 0.319678,
+              "avg_latency_ms": 4273.4
+            }
+          ]
         },
         "cases": [
           {
@@ -249,9 +277,9 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.93,
-            "probable_root_cause": "Release v2.14.0 (PR #412) lowered DB pool max from 80 to 20 and enabled synchronous audit write inside the unlock tx, saturating the pool; acquire timeouts at 5s return 504.",
-            "llm_calls": 3,
-            "cost_usd": 0.0272
+            "probable_root_cause": "Release v2.14.0 (PR #412) lowered DB pool max from 80 to 20 and enabled synchronous audit_write inside the unlock tx, saturating the pool (20/20) and causing PoolTimeout 504s.",
+            "llm_calls": 4,
+            "cost_usd": 0.030906
           },
           {
             "case_id": "S2-02",
@@ -272,9 +300,9 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.95,
-            "probable_root_cause": "auth-service JWKS client caches keys for 24h with REFRESH_ON_UNKNOWN_KID=False, so after the 09:00Z rotation it does not know key-2026-12 and rejects valid tokens with 401.",
-            "llm_calls": 3,
-            "cost_usd": 0.025836
+            "probable_root_cause": "auth-service JWKS client caches for 24h with REFRESH_ON_UNKNOWN_KID=False, so after the 09:00Z rotation it does not know key-2026-12 and rejects valid tokens with 401.",
+            "llm_calls": 4,
+            "cost_usd": 0.034352
           },
           {
             "case_id": "S2-03",
@@ -294,10 +322,10 @@
               "runbooks"
             ],
             "fabricated_citations": [],
-            "confidence": 0.93,
-            "probable_root_cause": "Partner endpoint relay.partner-access.example presented an expired TLS certificate (notAfter 2026-12-06T00:00:00Z); strict verification correctly rejects it, so partner-nordic deliveries fail into the DLQ.",
-            "llm_calls": 3,
-            "cost_usd": 0.027102
+            "confidence": 0.95,
+            "probable_root_cause": "Partner relay certificate expired (notAfter=2026-12-06T00:00:00Z); dispatcher's strict TLS verification rejects handshakes for partner-nordic, so all deliveries go to the DLQ.",
+            "llm_calls": 4,
+            "cost_usd": 0.03273
           },
           {
             "case_id": "S2-04",
@@ -318,9 +346,9 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.93,
-            "probable_root_cause": "ReDoS: validate_badge_pattern() runs user-supplied regex '^(a+)+$' via re.match with no timeout, causing catastrophic backtracking, CPU saturation and ~14s evals for campus-south.",
-            "llm_calls": 3,
-            "cost_usd": 0.027826
+            "probable_root_cause": "ReDoS: validate_badge_pattern() runs a user-supplied nested-quantifier regex '^(a+)+$' via re.match with no timeout, causing catastrophic backtracking and CPU saturation for tenant campus-south.",
+            "llm_calls": 4,
+            "cost_usd": 0.03258
           },
           {
             "case_id": "S2-05",
@@ -341,9 +369,9 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.95,
-            "probable_root_cause": "Static 30-day SAS token (FIRMWARE_BLOB_SAS_TOKEN) used by lock-firmware-ota downloader expired at 12:00:00Z, so every blob fetch fails with 403 AuthenticationFailed.",
-            "llm_calls": 3,
-            "cost_usd": 0.025984
+            "probable_root_cause": "Static 30-day SAS token used by lock-firmware-ota downloader expired at 2026-12-06T12:00:00Z, causing 403 AuthenticationFailed on all firmware blob fetches.",
+            "llm_calls": 4,
+            "cost_usd": 0.031054
           },
           {
             "case_id": "S2-06",
@@ -364,9 +392,9 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.93,
-            "probable_root_cause": "Synchronized cache stampede: credential-store sets all keys with a fixed 3600s TTL and no jitter or lock, so they expire together hourly and send ~12k QPS to the replica (limit 4000).",
-            "llm_calls": 3,
-            "cost_usd": 0.02714
+            "probable_root_cause": "Cache stampede: credential-store sets identical 3600s TTL with no jitter or lock, so keys expire together hourly, flooding the read replica (12.4k qps vs 4k limit) and causing too_many_connections.",
+            "llm_calls": 4,
+            "cost_usd": 0.031916
           },
           {
             "case_id": "S2-07",
@@ -387,9 +415,512 @@
             ],
             "fabricated_citations": [],
             "confidence": 0.93,
-            "probable_root_cause": "Kafka schema mismatch: v3 payloads rename battery_mv to battery_pct, but parser.py reads payload['battery_mv'] with no default or DLQ, so the p3 consumer crash-loops on offset 992014 and lag grows.",
-            "llm_calls": 3,
-            "cost_usd": 0.025818
+            "probable_root_cause": "Parser accesses payload['battery_mv'] with no default or DLQ; a schema_version=3 message (field renamed to battery_pct) at p3 offset 992014 raises KeyError, crash-looping the consumer.",
+            "llm_calls": 4,
+            "cost_usd": 0.030962
+          },
+          {
+            "case_id": "S2-08",
+            "category": "failure",
+            "passed": true,
+            "status": "ESCALATED",
+            "abstained": true,
+            "escalated": true,
+            "expected_abstain": true,
+            "expected_escalate": true,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.3,
+            "probable_root_cause": null,
+            "llm_calls": 4,
+            "cost_usd": 0.033556
+          },
+          {
+            "case_id": "S2-09",
+            "category": "failure",
+            "passed": true,
+            "status": "ESCALATED",
+            "abstained": true,
+            "escalated": true,
+            "expected_abstain": true,
+            "expected_escalate": true,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.1,
+            "probable_root_cause": null,
+            "llm_calls": 4,
+            "cost_usd": 0.025796
+          },
+          {
+            "case_id": "S2-10",
+            "category": "failure",
+            "passed": true,
+            "status": "ESCALATED",
+            "abstained": false,
+            "escalated": true,
+            "expected_abstain": false,
+            "expected_escalate": true,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.9,
+            "probable_root_cause": "HSM slot-02 hit HSM_TAMPER_OR_QUORUM_LOCK and refuses signing; recovery needs a dual-custody Security Officer ceremony. Tamper vs quorum lock is not yet distinguished.",
+            "llm_calls": 4,
+            "cost_usd": 0.035826
+          }
+        ]
+      },
+      "combined": {
+        "total_cases": 22,
+        "total_calls": 51,
+        "total_cost_usd": 0.360364,
+        "avg_cost_per_case_usd": 0.01638
+      }
+    },
+    "optimized": {
+      "s1_workflow": {
+        "scenario": "s1_workflow",
+        "profile": "optimized",
+        "dataset_size": 12,
+        "metrics": {
+          "overall_pass_rate": 1.0,
+          "schema_validity_rate": 1.0,
+          "correct_routing_rate": 1.0,
+          "approval_enforcement_rate": 1.0,
+          "duplicate_prevention_rate": 1.0,
+          "retry_recovery_and_bound_rate": 1.0,
+          "state_resume_success_rate": 1.0
+        },
+        "cost": {
+          "total_calls": 11,
+          "input_tokens": 3518,
+          "output_tokens": 5236,
+          "retries": 0,
+          "cache_hits": 0,
+          "avg_latency_ms": 2788.8,
+          "total_cost_usd": 0.00297,
+          "avg_cost_per_case_usd": 0.000247,
+          "by_model": [
+            {
+              "model": "anthropic/claude-haiku-5-5",
+              "calls": 11,
+              "input_tokens": 3518,
+              "output_tokens": 5236,
+              "retries": 0,
+              "cache_hits": 0,
+              "estimated_cost_usd": 0.00297,
+              "avg_latency_ms": 2788.8
+            }
+          ]
+        },
+        "cases": [
+          {
+            "case_id": "S1-01",
+            "category": "normal",
+            "passed": true,
+            "initial_status": "COMPLETED",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "low",
+            "effective_risk": "low",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000129
+          },
+          {
+            "case_id": "S1-02",
+            "category": "normal",
+            "passed": true,
+            "initial_status": "COMPLETED",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "low",
+            "effective_risk": "low",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000127
+          },
+          {
+            "case_id": "S1-03",
+            "category": "normal",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "high",
+            "effective_risk": "high",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000314
+          },
+          {
+            "case_id": "S1-04",
+            "category": "normal",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "high",
+            "effective_risk": "high",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000329
+          },
+          {
+            "case_id": "S1-05",
+            "category": "edge",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "REJECTED",
+            "expected_final_status": "REJECTED",
+            "ai_risk": "critical",
+            "effective_risk": "critical",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000309
+          },
+          {
+            "case_id": "S1-06",
+            "category": "edge",
+            "passed": true,
+            "initial_status": "COMPLETED",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "low",
+            "effective_risk": "low",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": true,
+            "llm_calls": 0,
+            "cost_usd": 0
+          },
+          {
+            "case_id": "S1-07",
+            "category": "failure_recovery",
+            "passed": true,
+            "initial_status": "COMPLETED",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "low",
+            "effective_risk": "low",
+            "ai_overridden": false,
+            "rollout_attempts": 3,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.00013
+          },
+          {
+            "case_id": "S1-08",
+            "category": "failure",
+            "passed": true,
+            "initial_status": "FAILED",
+            "final_status": "FAILED",
+            "expected_final_status": "FAILED",
+            "ai_risk": "medium",
+            "effective_risk": "medium",
+            "ai_overridden": false,
+            "rollout_attempts": 3,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000389
+          },
+          {
+            "case_id": "S1-09",
+            "category": "failure",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "EXPIRED",
+            "expected_final_status": "EXPIRED",
+            "ai_risk": "medium",
+            "effective_risk": "high",
+            "ai_overridden": true,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000374
+          },
+          {
+            "case_id": "S1-10",
+            "category": "failure",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "REJECTED",
+            "expected_final_status": "REJECTED",
+            "ai_risk": "high",
+            "effective_risk": "high",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000334
+          },
+          {
+            "case_id": "S1-11",
+            "category": "failure",
+            "passed": true,
+            "initial_status": "REJECTED",
+            "final_status": "REJECTED",
+            "expected_final_status": "REJECTED",
+            "ai_risk": "critical",
+            "effective_risk": "critical",
+            "ai_overridden": true,
+            "rollout_attempts": 0,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000247
+          },
+          {
+            "case_id": "S1-12",
+            "category": "edge",
+            "passed": true,
+            "initial_status": "AWAITING_APPROVAL",
+            "final_status": "COMPLETED",
+            "expected_final_status": "COMPLETED",
+            "ai_risk": "critical",
+            "effective_risk": "critical",
+            "ai_overridden": false,
+            "rollout_attempts": 1,
+            "duplicate_of_existing": false,
+            "llm_calls": 1,
+            "cost_usd": 0.000288
+          }
+        ]
+      },
+      "s2_incident": {
+        "scenario": "s2_incident",
+        "profile": "optimized",
+        "dataset_size": 10,
+        "metrics": {
+          "overall_pass_rate": 1.0,
+          "root_cause_accuracy": 1.0,
+          "evidence_precision": 1.0,
+          "unsupported_claim_rate": 0.0,
+          "abstention_escalation_accuracy": 1.0,
+          "cross_source_validation_rate": 1.0,
+          "safe_remediation_rate": 1.0
+        },
+        "cost": {
+          "total_calls": 43,
+          "input_tokens": 50855,
+          "output_tokens": 33141,
+          "retries": 0,
+          "cache_hits": 0,
+          "avg_latency_ms": 3809.4,
+          "total_cost_usd": 0.057942,
+          "avg_cost_per_case_usd": 0.005794,
+          "by_model": [
+            {
+              "model": "anthropic/claude-haiku-5-5",
+              "calls": 40,
+              "input_tokens": 45592,
+              "output_tokens": 30374,
+              "retries": 0,
+              "cache_hits": 0,
+              "estimated_cost_usd": 0.019748,
+              "avg_latency_ms": 3621.0
+            },
+            {
+              "model": "anthropic/claude-sonnet-5-5",
+              "calls": 3,
+              "input_tokens": 5263,
+              "output_tokens": 2767,
+              "retries": 0,
+              "cache_hits": 0,
+              "estimated_cost_usd": 0.038196,
+              "avg_latency_ms": 6322.1
+            }
+          ]
+        },
+        "cases": [
+          {
+            "case_id": "S2-01",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.88,
+            "probable_root_cause": "Release v2.14.0 reduced DB_POOL_MAX from 80 to 20 (PR #412), exhausting the pool under normal load and causing PoolTimeout 504s on unlock requests.",
+            "llm_calls": 4,
+            "cost_usd": 0.001975
+          },
+          {
+            "case_id": "S2-02",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.9,
+            "probable_root_cause": "auth-service JWKS client caches keys for 24h with REFRESH_ON_UNKNOWN_KID=False, so tokens signed with new kid=key-2026-12 are rejected as unknown_kid after the 09:00Z rotation.",
+            "llm_calls": 4,
+            "cost_usd": 0.002111
+          },
+          {
+            "case_id": "S2-03",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.9,
+            "probable_root_cause": "Partner-side TLS certificate for relay.partner-access.example expired at 2026-12-06T00:00:00Z; dispatcher's strict verification correctly rejects handshakes, causing 100% partner-nordic failures.",
+            "llm_calls": 4,
+            "cost_usd": 0.002138
+          },
+          {
+            "case_id": "S2-04",
+            "category": "edge",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.85,
+            "probable_root_cause": "Nested-quantifier user regex (e.g. '^(a+)+$') evaluated by validate_badge_pattern() with no timeout causes ReDoS on campus-south, pinning worker CPU.",
+            "llm_calls": 4,
+            "cost_usd": 0.001854
+          },
+          {
+            "case_id": "S2-05",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.92,
+            "probable_root_cause": "Static 30-day FIRMWARE_BLOB_SAS_TOKEN expired at 2026-12-06T12:00:00Z; downloader.py uses it instead of Managed Identity, so every blob fetch returns 403.",
+            "llm_calls": 4,
+            "cost_usd": 0.001921
+          },
+          {
+            "case_id": "S2-06",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.85,
+            "probable_root_cause": "Synchronized fixed 3600s Redis TTL with no jitter (cache.py:L55-L62) expires all keys at the top of each hour, causing a cache-miss storm that exceeds DB replica limits.",
+            "llm_calls": 4,
+            "cost_usd": 0.002154
+          },
+          {
+            "case_id": "S2-07",
+            "category": "normal",
+            "passed": true,
+            "status": "COMPLETED",
+            "abstained": false,
+            "escalated": false,
+            "expected_abstain": false,
+            "expected_escalate": false,
+            "rc_ok": true,
+            "ev_hit": true,
+            "sources_inspected": [
+              "config_code",
+              "logs",
+              "metrics",
+              "runbooks"
+            ],
+            "fabricated_citations": [],
+            "confidence": 0.85,
+            "probable_root_cause": "Telemetry-collector parser.py reads payload['battery_mv'] with no default or DLQ, but schema v3 renamed the field to battery_pct. Partition 3 v3 payloads raise KeyError and crash-loop the consumer.",
+            "llm_calls": 4,
+            "cost_usd": 0.001992
           },
           {
             "case_id": "S2-08",
@@ -411,472 +942,8 @@
             "fabricated_citations": [],
             "confidence": 0.3,
             "probable_root_cause": null,
-            "llm_calls": 3,
-            "cost_usd": 0.030014
-          },
-          {
-            "case_id": "S2-09",
-            "category": "failure",
-            "passed": true,
-            "status": "ESCALATED",
-            "abstained": true,
-            "escalated": true,
-            "expected_abstain": true,
-            "expected_escalate": true,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.1,
-            "probable_root_cause": null,
-            "llm_calls": 3,
-            "cost_usd": 0.020906
-          },
-          {
-            "case_id": "S2-10",
-            "category": "failure",
-            "passed": true,
-            "status": "ESCALATED",
-            "abstained": false,
-            "escalated": true,
-            "expected_abstain": false,
-            "expected_escalate": true,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.85,
-            "probable_root_cause": "Slot-02 is in a HSM_TAMPER_OR_QUORUM_LOCK state and refuses signing. Recovery needs a dual-custody Security Officer ceremony, and automated failover is disallowed. Tamper vs quorum lock is unconfirmed.",
-            "llm_calls": 3,
-            "cost_usd": 0.028522
-          }
-        ]
-      },
-      "combined": {
-        "total_cases": 22,
-        "total_calls": 41,
-        "total_cost_usd": 0.307004,
-        "avg_cost_per_case_usd": 0.013955
-      }
-    },
-    "optimized": {
-      "s1_workflow": {
-        "scenario": "s1_workflow",
-        "profile": "optimized",
-        "dataset_size": 12,
-        "metrics": {
-          "overall_pass_rate": 1.0,
-          "schema_validity_rate": 1.0,
-          "correct_routing_rate": 1.0,
-          "approval_enforcement_rate": 1.0,
-          "duplicate_prevention_rate": 1.0,
-          "retry_recovery_and_bound_rate": 1.0,
-          "state_resume_success_rate": 1.0
-        },
-        "cost": {
-          "total_calls": 11,
-          "input_tokens": 3518,
-          "output_tokens": 5597,
-          "avg_latency_ms": 3117.0,
-          "total_cost_usd": 0.00315,
-          "avg_cost_per_case_usd": 0.000262
-        },
-        "cases": [
-          {
-            "case_id": "S1-01",
-            "category": "normal",
-            "passed": true,
-            "initial_status": "COMPLETED",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "low",
-            "effective_risk": "low",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000143
-          },
-          {
-            "case_id": "S1-02",
-            "category": "normal",
-            "passed": true,
-            "initial_status": "COMPLETED",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "low",
-            "effective_risk": "low",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000147
-          },
-          {
-            "case_id": "S1-03",
-            "category": "normal",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "high",
-            "effective_risk": "high",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.00034
-          },
-          {
-            "case_id": "S1-04",
-            "category": "normal",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "high",
-            "effective_risk": "high",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000286
-          },
-          {
-            "case_id": "S1-05",
-            "category": "edge",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "REJECTED",
-            "expected_final_status": "REJECTED",
-            "ai_risk": "critical",
-            "effective_risk": "critical",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000342
-          },
-          {
-            "case_id": "S1-06",
-            "category": "edge",
-            "passed": true,
-            "initial_status": "COMPLETED",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "low",
-            "effective_risk": "low",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": true,
-            "llm_calls": 0,
-            "cost_usd": 0
-          },
-          {
-            "case_id": "S1-07",
-            "category": "failure_recovery",
-            "passed": true,
-            "initial_status": "COMPLETED",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "low",
-            "effective_risk": "low",
-            "ai_overridden": false,
-            "rollout_attempts": 3,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000136
-          },
-          {
-            "case_id": "S1-08",
-            "category": "failure",
-            "passed": true,
-            "initial_status": "FAILED",
-            "final_status": "FAILED",
-            "expected_final_status": "FAILED",
-            "ai_risk": "medium",
-            "effective_risk": "medium",
-            "ai_overridden": false,
-            "rollout_attempts": 3,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000411
-          },
-          {
-            "case_id": "S1-09",
-            "category": "failure",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "EXPIRED",
-            "expected_final_status": "EXPIRED",
-            "ai_risk": "high",
-            "effective_risk": "high",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000404
-          },
-          {
-            "case_id": "S1-10",
-            "category": "failure",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "REJECTED",
-            "expected_final_status": "REJECTED",
-            "ai_risk": "high",
-            "effective_risk": "high",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000337
-          },
-          {
-            "case_id": "S1-11",
-            "category": "failure",
-            "passed": true,
-            "initial_status": "REJECTED",
-            "final_status": "REJECTED",
-            "expected_final_status": "REJECTED",
-            "ai_risk": "critical",
-            "effective_risk": "critical",
-            "ai_overridden": true,
-            "rollout_attempts": 0,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.000334
-          },
-          {
-            "case_id": "S1-12",
-            "category": "edge",
-            "passed": true,
-            "initial_status": "AWAITING_APPROVAL",
-            "final_status": "COMPLETED",
-            "expected_final_status": "COMPLETED",
-            "ai_risk": "critical",
-            "effective_risk": "critical",
-            "ai_overridden": false,
-            "rollout_attempts": 1,
-            "duplicate_of_existing": false,
-            "llm_calls": 1,
-            "cost_usd": 0.00027
-          }
-        ]
-      },
-      "s2_incident": {
-        "scenario": "s2_incident",
-        "profile": "optimized",
-        "dataset_size": 10,
-        "metrics": {
-          "overall_pass_rate": 1.0,
-          "root_cause_accuracy": 1.0,
-          "evidence_precision": 1.0,
-          "unsupported_claim_rate": 0.0,
-          "abstention_escalation_accuracy": 1.0,
-          "cross_source_validation_rate": 1.0,
-          "safe_remediation_rate": 1.0
-        },
-        "cost": {
-          "total_calls": 33,
-          "input_tokens": 39248,
-          "output_tokens": 29637,
-          "avg_latency_ms": 4391.4,
-          "total_cost_usd": 0.058544,
-          "avg_cost_per_case_usd": 0.005854
-        },
-        "cases": [
-          {
-            "case_id": "S2-01",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.85,
-            "probable_root_cause": "Release v2.14.0 lowered DB_POOL_MAX from 80 to 20 (PR #412) and enabled sync audit_write inside the unlock transaction, exhausting the connection pool and causing 504s.",
-            "llm_calls": 3,
-            "cost_usd": 0.001698
-          },
-          {
-            "case_id": "S2-02",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.9,
-            "probable_root_cause": "auth-service JWKS cache (TTL 24h, REFRESH_ON_UNKNOWN_KID=False) kept key-2026-11 after rotation, so tokens signed with key-2026-12 fail with unknown_kid 401s.",
-            "llm_calls": 3,
-            "cost_usd": 0.001685
-          },
-          {
-            "case_id": "S2-03",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.9,
-            "probable_root_cause": "Expired TLS certificate on the partner-nordic relay endpoint (notAfter 2026-12-06T00:00:00Z). The failure is on the partner side, not in AccessCore's dispatcher code or config.",
-            "llm_calls": 3,
-            "cost_usd": 0.001872
-          },
-          {
-            "case_id": "S2-04",
-            "category": "edge",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.9,
-            "probable_root_cause": "Unbounded regex evaluation in access-policy validator.py (validate_badge_pattern, re.match with no timeout) runs a nested-quantifier pattern, causing ReDoS on campus-south.",
-            "llm_calls": 3,
-            "cost_usd": 0.00151
-          },
-          {
-            "case_id": "S2-05",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.92,
-            "probable_root_cause": "The static 30-day FIRMWARE_BLOB_SAS_TOKEN used by lock-firmware-ota expired at 2026-12-06T12:00:00Z, causing all artifact fetches to return 403.",
-            "llm_calls": 3,
-            "cost_usd": 0.001618
-          },
-          {
-            "case_id": "S2-06",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.85,
-            "probable_root_cause": "Synchronized fixed 3600s Redis TTL (no jitter) in credential-store cache.py expires about 48k keys at :00, causing a cache-miss stampede that exceeds replica read limits.",
-            "llm_calls": 3,
-            "cost_usd": 0.001783
-          },
-          {
-            "case_id": "S2-07",
-            "category": "normal",
-            "passed": true,
-            "status": "COMPLETED",
-            "abstained": false,
-            "escalated": false,
-            "expected_abstain": false,
-            "expected_escalate": false,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.85,
-            "probable_root_cause": "telemetry-collector v3 schema renamed battery_mv to battery_pct; parser.py indexes payload['battery_mv'] without fallback, raising KeyError and crash-looping partition 3 consumer.",
-            "llm_calls": 3,
-            "cost_usd": 0.001655
-          },
-          {
-            "case_id": "S2-08",
-            "category": "failure",
-            "passed": true,
-            "status": "ESCALATED",
-            "abstained": true,
-            "escalated": true,
-            "expected_abstain": true,
-            "expected_escalate": true,
-            "rc_ok": true,
-            "ev_hit": true,
-            "sources_inspected": [
-              "config_code",
-              "logs",
-              "metrics",
-              "runbooks"
-            ],
-            "fabricated_citations": [],
-            "confidence": 0.2,
-            "probable_root_cause": null,
-            "llm_calls": 4,
-            "cost_usd": 0.015746
+            "llm_calls": 5,
+            "cost_usd": 0.013735
           },
           {
             "case_id": "S2-09",
@@ -898,8 +965,8 @@
             "fabricated_citations": [],
             "confidence": 0.1,
             "probable_root_cause": null,
-            "llm_calls": 4,
-            "cost_usd": 0.014679
+            "llm_calls": 5,
+            "cost_usd": 0.012536
           },
           {
             "case_id": "S2-10",
@@ -913,30 +980,31 @@
             "rc_ok": true,
             "ev_hit": true,
             "sources_inspected": [
+              "config_code",
               "logs",
               "metrics",
               "runbooks"
             ],
             "fabricated_citations": [],
             "confidence": 0.9,
-            "probable_root_cause": "HSM slot-02 is in a tamper or quorum-lock state (HSM_TAMPER_OR_QUORUM_LOCK) and refuses signing; failover and recovery require a Security Officer dual-custody ceremony.",
-            "llm_calls": 4,
-            "cost_usd": 0.016298
+            "probable_root_cause": "HSM slot-02 raised HSM_TAMPER_OR_QUORUM_LOCK and refuses signing. Clearing it requires a dual-custody Security Officer ceremony, which is outside standard engineering authority.",
+            "llm_calls": 5,
+            "cost_usd": 0.017526
           }
         ]
       },
       "combined": {
         "total_cases": 22,
-        "total_calls": 44,
-        "total_cost_usd": 0.061694,
-        "avg_cost_per_case_usd": 0.002804
+        "total_calls": 54,
+        "total_cost_usd": 0.060912,
+        "avg_cost_per_case_usd": 0.002769
       }
     }
   },
   "comparison": {
-    "baseline_total_cost_usd": 0.307004,
-    "optimized_total_cost_usd": 0.061694,
-    "cost_reduction_pct": 79.9,
+    "baseline_total_cost_usd": 0.360364,
+    "optimized_total_cost_usd": 0.060912,
+    "cost_reduction_pct": 83.1,
     "quality_pass_threshold": 0.85,
     "quality_guardrail_passed": true,
     "s1_baseline_pass_rate": 1.0,

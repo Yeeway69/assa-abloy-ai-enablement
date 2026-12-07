@@ -18,6 +18,43 @@ class MultiScenarioFakeTransport:
 
     def __call__(self, **kwargs: Any) -> dict[str, Any]:
         sys_msg = kwargs["messages"][0]["content"].lower()
+        if "tools" in kwargs:
+            has_tool_reply = any(m.get("role") == "tool" for m in kwargs["messages"])
+            if not has_tool_reply:
+                return {
+                    "id": "fake-http-tool",
+                    "model": kwargs["model"],
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "tc-http-1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "query_application_logs",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "service": "door-controller-gateway",
+                                                    "query": "504 timeout pool",
+                                                }
+                                            ),
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 250, "completion_tokens": 60},
+                }
+            return {
+                "id": "fake-http-tool-done",
+                "model": kwargs["model"],
+                "choices": [{"message": {"role": "assistant", "content": "Done collecting."}}],
+                "usage": {"prompt_tokens": 280, "completion_tokens": 25},
+            }
         if "risk triage" in sys_msg:
             payload = {
                 "risk_level": "low",
@@ -145,6 +182,28 @@ def test_s1_http_lifecycle_approval_and_idempotency(tmp_path: Path) -> None:
     assert res_app.json()["status"] == "COMPLETED"
 
 
+def test_s1_async_mode_returns_202_and_completes_in_background(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    req = {
+        "idempotency_key": "http-async-001",
+        "title": "Async staging telemetry sampling update",
+        "service": "telemetry-collector",
+        "environment": "staging",
+        "change_type": "config_update",
+        "description": "Tests HTTP 202 background worker execution and status polling.",
+        "requester": "alice@accesscore.example",
+    }
+    res = client.post("/api/v1/workflows/changes?async_mode=true", json=req)
+    assert res.status_code == 202
+    initial = res.json()
+    assert initial["status"] == "PENDING"
+
+    # TestClient runs FastAPI BackgroundTasks before returning; polling GET shows completed state
+    polled = client.get(f"/api/v1/workflows/changes/{initial['run_id']}")
+    assert polled.status_code == 200
+    assert polled.json()["status"] == "COMPLETED"
+
+
 def test_s2_http_investigation_and_telemetry_summary(tmp_path: Path) -> None:
     client = _client(tmp_path)
     samples = client.get("/api/v1/incidents/samples")
@@ -161,5 +220,5 @@ def test_s2_http_investigation_and_telemetry_summary(tmp_path: Path) -> None:
     telem = client.get("/api/v1/telemetry/summary")
     assert telem.status_code == 200
     summary = telem.json()
-    assert summary["total_calls"] == 3
+    assert summary["total_calls"] >= 4
     assert summary["persisted_total_cost_usd"] > 0

@@ -21,18 +21,56 @@ from accesscore.schemas import IncidentRequest
 
 
 class SequenceFakeTransport:
-    """Deterministic step-by-step LiteLLM transport returning scripted JSON per task."""
+    """Deterministic step-by-step LiteLLM transport returning scripted JSON & native tool_calls."""
 
-    def __init__(self, responses_by_task: dict[str, dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        responses_by_task: dict[str, dict[str, Any]],
+        tool_turns: list[list[dict[str, Any]]] | None = None,
+    ) -> None:
         self.responses_by_task = responses_by_task
+        self.tool_turns = list(tool_turns or [])
         self.calls: list[dict[str, Any]] = []
 
     def __call__(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(kwargs)
-        system = kwargs["messages"][0]["content"]
-        if "parse and summarize" in system.lower():
+        system = kwargs["messages"][0]["content"].lower()
+        if "tools" in kwargs:
+            if self.tool_turns:
+                turn_calls = self.tool_turns.pop(0)
+                return {
+                    "id": f"fake-s2-tool-{len(self.calls)}",
+                    "model": kwargs["model"],
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": f"tc-{len(self.calls)}-{i}",
+                                        "type": "function",
+                                        "function": {
+                                            "name": tc["name"],
+                                            "arguments": json.dumps(tc["arguments"]),
+                                        },
+                                    }
+                                    for i, tc in enumerate(turn_calls)
+                                ],
+                            }
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 410, "completion_tokens": 90},
+                }
+            return {
+                "id": f"fake-s2-tool-done-{len(self.calls)}",
+                "model": kwargs["model"],
+                "choices": [{"message": {"role": "assistant", "content": "Evidence collected."}}],
+                "usage": {"prompt_tokens": 450, "completion_tokens": 30},
+            }
+        if "parse and summarize" in system:
             payload = self.responses_by_task["incident_parse"]
-        elif "investigation plan" in system.lower():
+        elif "investigation plan" in system:
             payload = self.responses_by_task["incident_plan"]
         else:
             payload = self.responses_by_task["incident_synthesize"]
@@ -126,7 +164,34 @@ def test_s2_corroborated_root_cause_uses_multiple_sources_and_validation(tmp_pat
                     }
                 ],
             },
-        }
+        },
+        tool_turns=[
+            [
+                {
+                    "name": "query_application_logs",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "504 timeout pool v2.14",
+                    },
+                }
+            ],
+            [
+                {
+                    "name": "inspect_service_config_and_code",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "pool db v2.14",
+                    },
+                },
+                {
+                    "name": "query_telemetry_metrics",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "pool latency 504",
+                    },
+                },
+            ],
+        ],
     )
     svc = _make_s2_service(tmp_path, transport, profile="optimized")
     report = svc.investigate(
@@ -144,13 +209,14 @@ def test_s2_corroborated_root_cause_uses_multiple_sources_and_validation(tmp_pat
     assert report.probable_root_cause is not None and "DB_POOL_MAX" in report.probable_root_cause
     assert len(report.sources_inspected) >= 3
     assert report.validation_performed is True
+    assert any(t.invoked_by == "llm_native_tool_call" for t in report.tool_audit_trail)
     assert len(report.hypotheses) == 2
     assert report.fabricated_citations_caught == []
     assert all(a.auto_executed is False for a in report.recommended_actions)
     assert all(a.requires_engineer_review is True for a in report.recommended_actions)
     # Optimized adaptive routing proof: high-confidence corroborated incident stays on Haiku (20x cheaper)
     models_used = [u.litellm_model for u in report.llm_usage]
-    assert len(models_used) == 3
+    assert len(models_used) >= 5
     assert all("haiku" in m for m in models_used)
     svc.close()
 

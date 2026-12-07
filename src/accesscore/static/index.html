@@ -6,166 +6,1014 @@
   <title>AccessCore — AI Enablement Control Plane</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --panel-2: #1e293b;
-      --border: #263248;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --green: #22c55e;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --purple: #a78bfa;
+      color-scheme: light;
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-hover: #f1f5f9;
+      --border: #d8dee4;
+      --border-subtle: #e5e9f0;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --muted: #526071;
+      --accent: #0b5394;
+      --accent-hover: #084074;
+      --accent-soft: #eef5fc;
+      --accent-border: #bfd9f2;
+      --green: #047857;
+      --green-soft: #ecfdf5;
+      --green-border: #a7f3d0;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --red: #b91c1c;
+      --red-soft: #fef2f2;
+      --red-border: #fecaca;
+      --indigo: #3730a3;
+      --indigo-soft: #eef2ff;
+      --indigo-border: #c7d2fe;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --radius: 8px;
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
-    * { box-sizing: border-box; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
     body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg); color: var(--text); line-height: 1.5;
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
     }
-    header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); background: #0f172a;
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
-    .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
-    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-    .health-strip { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 12px; }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-      border-radius: 999px; border: 1px solid var(--border); background: var(--panel);
-      font-weight: 600; font-size: 12px;
+
+    code, .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.875em;
     }
-    .pill.green { border-color: #166534; color: #86efac; background: #052e16; }
-    .pill.amber { border-color: #92400e; color: #fcd34d; background: #451a03; }
-    .pill.red { border-color: #991b1b; color: #fca5a5; background: #450a0a; }
-    .pill.blue { border-color: #075985; color: #7dd3fc; background: #082f49; }
-    .pill.purple { border-color: #5b21b6; color: #ddd6fe; background: #2e1065; }
-    nav {
-      display: flex; gap: 8px; padding: 12px 24px 0; border-bottom: 1px solid var(--border);
-      background: #0f172a;
+
+    .num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
-    nav button {
-      background: transparent; border: none; color: var(--muted); padding: 10px 16px;
-      font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent;
+
+    /* Top bar */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
     }
-    nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
-    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
-    .tab { display: none; }
-    .tab.active { display: block; }
-    .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 20px; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+    .topbar-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 7px;
+      background: var(--accent);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      padding: 1px 7px;
+      border-radius: 4px;
+      letter-spacing: 0.02em;
+    }
+
+    .brand-text p {
+      margin: 1px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .health-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .spend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .spend-meter {
+      width: 56px;
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+
+    .spend-meter-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .docs-link {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+    }
+
+    .docs-link:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+
+    /* ARIA Tabs */
+    .tabbar-wrap {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    [role="tablist"] {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+    }
+
+    [role="tab"] {
+      position: relative;
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 12px 16px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: color 0.15s ease;
+    }
+
+    [role="tab"]:hover {
+      color: var(--text);
+    }
+
+    [role="tab"][aria-selected="true"] {
+      color: var(--accent);
+    }
+
+    [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .tab-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--surface-hover);
+      color: var(--muted);
+      border: 1px solid var(--border-subtle);
+    }
+
+    [role="tab"][aria-selected="true"] .tab-tag {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    /* Main Layout */
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px 24px 56px;
+    }
+
+    [role="tabpanel"][hidden] {
+      display: none;
+    }
+
+    .split-grid {
+      display: grid;
+      grid-template-columns: minmax(380px, 470px) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1020px) {
+      .split-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Cards */
     .card {
-      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-      padding: 18px; margin-bottom: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 18px 20px;
+      margin-bottom: 16px;
     }
-    .card h2 { margin: 0 0 12px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
-    .card h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title {
+      margin: 18px 0 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Pills & Badges (color + glyph for WCAG 1.4.1) */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
+    .pill.green { border-color: var(--green-border); color: var(--green); background: var(--green-soft); }
+    .pill.amber { border-color: var(--amber-border); color: var(--amber); background: var(--amber-soft); }
+    .pill.red { border-color: var(--red-border); color: var(--red); background: var(--red-soft); }
+    .pill.blue { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+    .pill.indigo { border-color: var(--indigo-border); color: var(--indigo); background: var(--indigo-soft); }
+    .pill.neutral { border-color: var(--border); color: var(--muted); background: var(--surface-subtle); }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-dot { animation: none; }
+    }
+
+    /* Presets & Buttons */
+    .presets-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
     .btn {
-      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      padding: 7px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+      appearance: none;
+      background: var(--surface);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: #0284c7; border-color: #0284c7; color: #fff; }
-    .btn.primary:hover { background: #0369a1; }
-    .btn.approve { background: #15803d; border-color: #15803d; color: #fff; }
-    .btn.reject { background: #b91c1c; border-color: #b91c1c; color: #fff; }
-    label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
-    input, select, textarea {
-      width: 100%; background: #0b1120; border: 1px solid var(--border); color: var(--text);
-      padding: 8px 10px; border-radius: 6px; font-size: 13px; font-family: inherit;
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: #94a3b8;
+      color: var(--text);
     }
-    textarea { min-height: 76px; resize: vertical; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .timeline { list-style: none; padding: 0; margin: 8px 0 0; }
-    .timeline li {
-      border-left: 2px solid var(--border); padding: 6px 0 10px 14px; position: relative; font-size: 13px;
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
-    .timeline li::before {
-      content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
-      position: absolute; left: -5px; top: 11px;
+
+    .btn.preset {
+      padding: 5px 9px;
+      font-size: 12px;
+      background: var(--surface-subtle);
     }
-    .timeline li.waiting::before { background: var(--amber); }
-    .timeline li.failed::before, .timeline li.rejected::before, .timeline li.expired::before { background: var(--red); }
-    .timeline li.completed::before { background: var(--green); }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    .btn.preset.active-preset {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: #ffffff;
+    }
+
+    .btn.approve {
+      background: var(--green);
+      border-color: var(--green);
+      color: #ffffff;
+    }
+
+    .btn.approve:hover:not(:disabled) {
+      background: #065f46;
+      border-color: #065f46;
+      color: #ffffff;
+    }
+
+    .btn.reject {
+      background: var(--surface);
+      border-color: var(--red-border);
+      color: var(--red);
+    }
+
+    .btn.reject:hover:not(:disabled) {
+      background: var(--red-soft);
+      border-color: var(--red);
+      color: var(--red);
+    }
+
+    .btn.sm {
+      padding: 4px 9px;
+      font-size: 12px;
+    }
+
+    /* Form controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      align-items: end;
+    }
+
+    @media (max-width: 560px) {
+      .form-grid { grid-template-columns: 1fr; }
+    }
+
+    .field {
+      margin-bottom: 10px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select {
+      height: 36px;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(11, 83, 148, 0.12);
+      outline: none;
+    }
+
+    textarea {
+      min-height: 74px;
+      resize: vertical;
+    }
+
+    .mode-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      margin: 10px 0 12px;
+      font-size: 12.5px;
+    }
+
+    .mode-bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      margin: 0;
+    }
+
+    .mode-bar input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .action-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    /* Pipeline Stepper (S1 live stage visualization) */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin: 14px 0 16px;
+    }
+
+    @media (max-width: 780px) {
+      .stepper { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    .step {
+      padding: 8px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-subtle);
+      font-size: 11.5px;
+    }
+
+    .step .step-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .step .step-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .step.done {
+      background: var(--green-soft);
+      border-color: var(--green-border);
+    }
+    .step.done .step-top { color: var(--green); }
+
+    .step.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .step.active .step-top { color: var(--accent); }
+
+    .step.waiting {
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+    }
+    .step.waiting .step-top { color: var(--amber); }
+
+    .step.failed {
+      background: var(--red-soft);
+      border-color: var(--red-border);
+    }
+    .step.failed .step-top { color: var(--red); }
+
+    /* Banners */
     .banner {
-      padding: 12px 14px; border-radius: 8px; margin: 10px 0; font-size: 13px;
-      border: 1px solid var(--amber); background: rgba(245, 158, 11, 0.12);
+      padding: 11px 14px;
+      border-radius: 6px;
+      margin: 10px 0;
+      font-size: 13px;
+      border: 1px solid var(--amber-border);
+      background: var(--amber-soft);
+      color: var(--text);
     }
-    .banner.red { border-color: var(--red); background: rgba(239, 68, 68, 0.12); }
-    .banner.green { border-color: var(--green); background: rgba(34, 197, 94, 0.12); }
-    pre {
-      background: #020617; border: 1px solid var(--border); padding: 10px; border-radius: 6px;
-      overflow-x: auto; font-size: 11px; color: #cbd5e1; max-height: 260px;
+
+    .banner.green { border-color: var(--green-border); background: var(--green-soft); }
+    .banner.red { border-color: var(--red-border); background: var(--red-soft); }
+    .banner.blue { border-color: var(--accent-border); background: var(--accent-soft); }
+    .banner.indigo { border-color: var(--indigo-border); background: var(--indigo-soft); }
+
+    .banner-title {
+      font-weight: 700;
+      margin-bottom: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-    @media (max-width: 800px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
-    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-    .kpi .label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
-    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .evidence-item {
-      background: #0b1120; border: 1px solid var(--border); border-radius: 6px;
-      padding: 8px 10px; margin-bottom: 8px; font-size: 12px;
+
+    .approval-panel {
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1.5px solid var(--amber);
+      background: var(--amber-soft);
+      margin: 12px 0;
+    }
+
+    .approval-panel h3 {
+      margin: 0 0 4px;
+      font-size: 14px;
+      color: #92400e;
+    }
+
+    .approval-note {
+      font-size: 12px;
+      color: #78350f;
+      margin-bottom: 10px;
+    }
+
+    /* Timeline */
+    .timeline {
+      list-style: none;
+      padding: 0;
+      margin: 6px 0 0;
+    }
+
+    .timeline li {
+      border-left: 2px solid var(--border);
+      padding: 4px 0 11px 14px;
+      position: relative;
+      font-size: 13px;
+    }
+
+    .timeline li:last-child { padding-bottom: 2px; }
+
+    .timeline li::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--surface);
+      position: absolute;
+      left: -6px;
+      top: 7px;
+    }
+
+    .timeline li.completed::before { background: var(--green); }
+    .timeline li.waiting::before, .timeline li.retried::before { background: var(--amber); }
+    .timeline li.failed::before, .timeline li.rejected::before, .timeline li.expired::before { background: var(--red); }
+
+    .timeline-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .timeline-detail {
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      margin-top: 2px;
+    }
+
+    /* Responsive Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      background: var(--surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+
+    th {
+      background: var(--surface-subtle);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    tr.clickable {
+      cursor: pointer;
+      transition: background-color 0.1s ease;
+    }
+
+    tr.clickable:hover {
+      background: var(--surface-hover);
+    }
+
+    tr.clickable.selected-row {
+      background: var(--accent-soft);
+    }
+
+    /* Evidence & Hypotheses */
+    .sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .sub-grid { grid-template-columns: 1fr; }
+    }
+
+    .well {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+
+    .well ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+
+    .well li { margin-bottom: 4px; }
+
+    .ev-id {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      margin-right: 4px;
+    }
+
+    .confidence-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 8px 0 12px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      flex-wrap: wrap;
+    }
+
+    .conf-bar {
+      width: 110px;
+      height: 7px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    .conf-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--green);
+    }
+
+    .conf-fill.mid { background: var(--amber); }
+    .conf-fill.low { background: var(--red); }
+
+    /* KPI Strip (Tab 3) */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    @media (max-width: 520px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 15px 16px;
+    }
+
+    .kpi .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .kpi .kpi-val {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 5px;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi .kpi-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Details / Raw JSON */
+    details {
+      margin-top: 12px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+    }
+
+    details summary {
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    details pre {
+      margin: 0;
+      padding: 12px;
+      border-top: 1px solid var(--border-subtle);
+      background: #f8fafc;
+      color: var(--text);
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      max-height: 280px;
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .meta-strip strong { color: var(--text); }
+
+    .muted { color: var(--muted); font-size: 12.5px; }
+
+    .empty-state {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--muted);
+      background: var(--surface-subtle);
+      border: 1px dashed var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    .action-list {
+      list-style: none;
+      padding: 0;
+      margin: 6px 0 0;
+    }
+
+    .action-list li {
+      padding: 9px 11px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      margin-bottom: 7px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
     }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <h1>AccessCore · AI Enablement Control Plane</h1>
-      <p>100% synthetic cloud access-gateway ops · S1 Durable Workflow (Primary) &amp; S2 Incident Investigator (Secondary)</p>
-    </div>
-    <div class="health-strip" id="healthStrip">
-      <span class="pill blue">Loading status...</span>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+            <circle cx="12" cy="16" r="1"></circle>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>AccessCore <span class="brand-badge">Control Plane</span></h1>
+          <p>Synthetic access-gateway ops · LangGraph durable state · LiteLLM gateway</p>
+        </div>
+      </div>
+      <div class="health-strip" id="healthStrip" aria-live="polite">
+        <span class="pill blue">Connecting...</span>
+      </div>
     </div>
   </header>
 
-  <nav>
-    <button class="active" data-tab="s1">S1 · Durable Workflow (Primary)</button>
-    <button data-tab="s2">S2 · Incident Investigator (Secondary)</button>
-    <button data-tab="telemetry">LiteLLM Cost &amp; Evals</button>
-  </nav>
+  <div class="tabbar-wrap">
+    <div role="tablist" aria-label="AccessCore platform sections">
+      <button role="tab" id="tab-btn-s1" aria-selected="true" aria-controls="panel-s1" data-tab="s1" tabindex="0">
+        S1 · Durable Change Workflow <span class="tab-tag">Primary</span>
+      </button>
+      <button role="tab" id="tab-btn-s2" aria-selected="false" aria-controls="panel-s2" data-tab="s2" tabindex="-1">
+        S2 · Incident Investigator <span class="tab-tag">Secondary</span>
+      </button>
+      <button role="tab" id="tab-btn-telemetry" aria-selected="false" aria-controls="panel-telemetry" data-tab="telemetry" tabindex="-1">
+        LiteLLM Cost &amp; Evals <span class="tab-tag">Telemetry</span>
+      </button>
+    </div>
+  </div>
 
   <main>
     <!-- TAB 1: SCENARIO 1 -->
-    <section id="tab-s1" class="tab active">
-      <div class="grid">
+    <section id="panel-s1" role="tabpanel" aria-labelledby="tab-btn-s1">
+      <div class="split-grid">
         <div>
           <div class="card">
-            <h2>Submit Engineering Change Request</h2>
-            <div class="presets">
-              <button class="btn" onclick="loadS1Preset('happy')">Happy Path (Staging)</button>
-              <button class="btn" onclick="loadS1Preset('prod_approval')">Prod Policy Gate (Approval)</button>
-              <button class="btn" onclick="loadS1Preset('retry_recover')">Transient Retry (Recover)</button>
-              <button class="btn" onclick="loadS1Preset('retry_fail')">Exhausted Retry (FAILED)</button>
-              <button class="btn" onclick="loadS1Preset('blocked')">Prohibited Op (REJECTED)</button>
+            <div class="card-header">
+              <h2>Submit Engineering Change</h2>
+              <span class="pill neutral">LangGraph + Policy Floor</span>
             </div>
-            <div class="row">
-              <div>
-                <label>Idempotency Key</label>
-                <input id="s1_key" value="chg-demo-001" />
+
+            <div class="presets-label">1-Click Scenario Presets</div>
+            <div class="presets" id="s1PresetGroup">
+              <button type="button" class="btn preset" data-preset="happy" onclick="loadS1Preset('happy')">Happy Path (Staging)</button>
+              <button type="button" class="btn preset active-preset" data-preset="prod_approval" onclick="loadS1Preset('prod_approval')">Prod Policy Gate</button>
+              <button type="button" class="btn preset" data-preset="retry_recover" onclick="loadS1Preset('retry_recover')">Retry Recovery (503)</button>
+              <button type="button" class="btn preset" data-preset="retry_fail" onclick="loadS1Preset('retry_fail')">Retry Exhausted</button>
+              <button type="button" class="btn preset" data-preset="blocked" onclick="loadS1Preset('blocked')">Prohibited Op</button>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s1_key">Idempotency Key</label>
+                <input id="s1_key" type="text" value="chg-prod-demo-001" />
               </div>
-              <div>
-                <label>LiteLLM Profile</label>
+              <div class="field">
+                <label for="s1_profile">LiteLLM Profile</label>
                 <select id="s1_profile">
                   <option value="optimized">optimized (Haiku triage)</option>
                   <option value="baseline">baseline (Sonnet all steps)</option>
                 </select>
               </div>
             </div>
-            <label>Title</label>
-            <input id="s1_title" value="Update production door-unlock JWT signing policy" />
-            <div class="row">
-              <div>
-                <label>Service</label>
-                <input id="s1_service" value="access-policy" />
+
+            <div class="field">
+              <label for="s1_title">Change Title</label>
+              <input id="s1_title" type="text" value="Update production door-unlock JWT signing policy" />
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s1_service">Target Service</label>
+                <input id="s1_service" type="text" value="access-policy" />
               </div>
-              <div>
-                <label>Environment</label>
+              <div class="field">
+                <label for="s1_env">Environment</label>
                 <select id="s1_env">
                   <option value="production">production</option>
                   <option value="staging">staging</option>
@@ -173,9 +1021,10 @@
                 </select>
               </div>
             </div>
-            <div class="row">
-              <div>
-                <label>Change Type</label>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s1_type">Change Type</label>
                 <select id="s1_type">
                   <option value="access_policy">access_policy</option>
                   <option value="config_update">config_update</option>
@@ -185,71 +1034,104 @@
                   <option value="hotfix">hotfix</option>
                 </select>
               </div>
-              <div>
-                <label>Simulated Transient Failures (0–5)</label>
+              <div class="field">
+                <label for="s1_fail">Transient Failures (0–5)</label>
                 <input id="s1_fail" type="number" min="0" max="5" value="0" />
               </div>
             </div>
-            <label>Description</label>
-            <textarea id="s1_desc">Rotate JWT key acceptance window for EU-West building-entry gateway from 12h to 6h.</textarea>
-            <div class="row">
-              <div>
-                <label>Requester</label>
-                <input id="s1_req" value="engineer@accesscore.example" />
+
+            <div class="field">
+              <label for="s1_desc">Description</label>
+              <textarea id="s1_desc">Rotate JWT key acceptance window for EU-West building-entry gateway from 12h to 6h.</textarea>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s1_req">Requester</label>
+                <input id="s1_req" type="text" value="engineer@accesscore.example" />
               </div>
-              <div>
-                <label>Approval Timeout (sec)</label>
+              <div class="field">
+                <label for="s1_timeout">Approval Timeout (sec)</label>
                 <input id="s1_timeout" type="number" min="5" max="86400" value="3600" />
               </div>
             </div>
-            <div style="margin-top: 12px; display: flex; gap: 8px;">
-              <button class="btn primary" onclick="submitS1()">Run Workflow</button>
-              <button class="btn" onclick="submitS1(true)">Replay Same Key (Test Idempotency)</button>
+
+            <div class="mode-bar">
+              <label for="s1_async">
+                <input id="s1_async" type="checkbox" checked />
+                Async background execution (HTTP 202 + live stage polling)
+              </label>
+              <span class="pill blue">Non-blocking</span>
+            </div>
+
+            <div class="action-row">
+              <button type="button" class="btn primary" id="s1RunBtn" onclick="submitS1(false)">Run Workflow</button>
+              <button type="button" class="btn" id="s1ReplayBtn" onclick="submitS1(true)">Replay Same Key (Idempotency)</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>Recent Workflow Runs <button class="btn" onclick="refreshS1List()">Refresh</button></h2>
-            <div id="s1History" class="muted">No runs yet.</div>
+            <div class="card-header">
+              <h2>Recent Workflow Runs</h2>
+              <button type="button" class="btn sm" onclick="refreshS1List()">Refresh</button>
+            </div>
+            <div id="s1History" class="muted">Loading recent runs...</div>
           </div>
         </div>
 
-        <div class="card" id="s1ResultCard">
-          <h2>Workflow Execution Trace</h2>
-          <p class="muted">Submit a change request or click a run from history to inspect deterministic policy decisions, retries, checkpoint pauses, and LiteLLM telemetry.</p>
+        <div class="card" id="s1ResultCard" aria-live="polite">
+          <div class="card-header">
+            <h2>Workflow Execution Trace</h2>
+            <span class="pill neutral">Ready</span>
+          </div>
+          <div class="empty-state">
+            Select a preset and click <strong>Run Workflow</strong> (or choose an existing run from history) to inspect deterministic policy enforcement, bounded retries, LangGraph durable checkpoints, and LiteLLM telemetry.
+          </div>
         </div>
       </div>
     </section>
 
     <!-- TAB 2: SCENARIO 2 -->
-    <section id="tab-s2" class="tab">
-      <div class="grid">
+    <section id="panel-s2" role="tabpanel" aria-labelledby="tab-btn-s2" hidden>
+      <div class="split-grid">
         <div>
           <div class="card">
-            <h2>Investigate Platform Incident</h2>
-            <div class="presets" id="s2Presets"></div>
-            <div class="row">
-              <div>
-                <label>Incident ID</label>
-                <input id="s2_id" value="INC-2026-001" />
+            <div class="card-header">
+              <h2>Investigate Platform Incident</h2>
+              <span class="pill blue">Native Tools · Read-Only</span>
+            </div>
+
+            <div class="presets-label">Synthetic Incident Scenarios</div>
+            <div class="presets" id="s2Presets">
+              <span class="muted">Loading sample incidents...</span>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s2_id">Incident ID</label>
+                <input id="s2_id" type="text" value="INC-2026-001" />
               </div>
-              <div>
-                <label>LiteLLM Profile</label>
+              <div class="field">
+                <label for="s2_profile">LiteLLM Profile</label>
                 <select id="s2_profile">
-                  <option value="optimized">optimized (Haiku + adaptive Sonnet escalation)</option>
-                  <option value="baseline">baseline (Sonnet all steps)</option>
+                  <option value="optimized">optimized (Haiku + Sonnet)</option>
+                  <option value="baseline">baseline (Sonnet all)</option>
                 </select>
               </div>
             </div>
-            <label>Title</label>
-            <input id="s2_title" value="EU-West door unlock 504 timeouts after morning deploy" />
-            <div class="row">
-              <div>
-                <label>Service</label>
-                <input id="s2_service" value="door-controller-gateway" />
+
+            <div class="field">
+              <label for="s2_title">Incident Title</label>
+              <input id="s2_title" type="text" value="EU-West door unlock 504 timeouts after morning deploy" />
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="s2_service">Affected Service</label>
+                <input id="s2_service" type="text" value="door-controller-gateway" />
               </div>
-              <div>
-                <label>Severity</label>
+              <div class="field">
+                <label for="s2_sev">Severity</label>
                 <select id="s2_sev">
                   <option value="sev1">sev1</option>
                   <option value="sev2">sev2</option>
@@ -257,36 +1139,65 @@
                 </select>
               </div>
             </div>
-            <label>Description</label>
-            <textarea id="s2_desc">Starting around 08:06Z after release v2.14.0, door-controller-gateway is returning 18% HTTP 504 timeouts on mobile unlock requests with p95 latency > 5000ms.</textarea>
-            <div style="margin-top: 12px;">
-              <button class="btn primary" onclick="submitS2()">Run Evidence Investigation</button>
+
+            <div class="field">
+              <label for="s2_desc">Incident Description</label>
+              <textarea id="s2_desc">Starting around 08:06Z after release v2.14.0, door-controller-gateway is returning 18% HTTP 504 timeouts on mobile unlock requests with p95 latency > 5000ms.</textarea>
+            </div>
+
+            <div class="action-row">
+              <button type="button" class="btn primary" id="s2RunBtn" onclick="submitS2()">Run Evidence Investigation</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>Recent Investigations <button class="btn" onclick="refreshS2List()">Refresh</button></h2>
-            <div id="s2History" class="muted">No investigations yet.</div>
+            <div class="card-header">
+              <h2>Recent Investigations</h2>
+              <button type="button" class="btn sm" onclick="refreshS2List()">Refresh</button>
+            </div>
+            <div id="s2History" class="muted">Loading recent investigations...</div>
           </div>
         </div>
 
-        <div class="card" id="s2ResultCard">
-          <h2>Structured Investigation Report</h2>
-          <p class="muted">Run an incident to inspect read-only tool calls, observed evidence vs. inferred conclusions, competing hypotheses, anti-fabrication checks, and calibrated abstention/escalation.</p>
+        <div class="card" id="s2ResultCard" aria-live="polite">
+          <div class="card-header">
+            <h2>Structured Investigation Report</h2>
+            <span class="pill neutral">Ready</span>
+          </div>
+          <div class="empty-state">
+            Run an incident to inspect bounded native LiteLLM tool calls across read-only logs, configs, metrics, and runbooks, competing hypotheses, code-enforced citation verification, and calibrated abstention/escalation.
+          </div>
         </div>
       </div>
     </section>
 
     <!-- TAB 3: LITELLM COST & EVALS -->
-    <section id="tab-telemetry" class="tab">
+    <section id="panel-telemetry" role="tabpanel" aria-labelledby="tab-btn-telemetry" hidden>
       <div class="kpi-grid" id="telemetryKpis"></div>
+
       <div class="card">
-        <h2>Live LiteLLM Usage by Model <button class="btn" onclick="refreshTelemetry()">Refresh</button></h2>
-        <div id="telemetryTable" class="muted">Loading telemetry...</div>
+        <div class="card-header">
+          <h2>Live Persisted LiteLLM Usage by Model</h2>
+          <button type="button" class="btn sm" onclick="refreshTelemetry()">Refresh Telemetry</button>
+        </div>
+        <div id="telemetryTable" class="muted">Loading live telemetry...</div>
+        <div id="recentCallsWrap"></div>
       </div>
+
       <div class="card">
-        <h2>Evaluation &amp; Cost Optimization Benchmark (Baseline vs. Optimized)</h2>
+        <div class="card-header">
+          <h2>22-Case Live Benchmark (Baseline Sonnet vs. Optimized Routing)</h2>
+          <span id="evalBadgeSlot"></span>
+        </div>
         <div id="evalSection" class="muted">Loading evaluation results...</div>
+      </div>
+
+      <div class="card" id="evalByModelCard" hidden>
+        <div class="card-header">
+          <h2>Exact Measured Benchmark Telemetry by Model</h2>
+          <span class="pill neutral">Direct JSON Telemetry (Zero Estimates)</span>
+        </div>
+        <div id="evalByModelTable" class="muted"></div>
       </div>
     </section>
   </main>
@@ -320,32 +1231,88 @@
       }
     };
 
+    const s1RunCache = new Map();
+    const s2ReportCache = new Map();
     let sampleIncidents = [];
+    let activeS1RunId = null;
+    let activeS2RunId = null;
+    let s1PollTimer = null;
+    let s2ElapsedTimer = null;
 
-    document.querySelectorAll("nav button").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
-        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
-        btn.classList.add("active");
-        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-        if (btn.dataset.tab === "telemetry") refreshTelemetry();
+    // Accessible ARIA Tab switching with Arrow/Home/End keyboard navigation
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    function activateTab(tabBtn, focusIt = false) {
+      tabs.forEach(t => {
+        const selected = t === tabBtn;
+        t.setAttribute("aria-selected", String(selected));
+        t.tabIndex = selected ? 0 : -1;
+        const panel = document.getElementById(t.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !selected;
+      });
+      if (focusIt) tabBtn.focus();
+      if (tabBtn.dataset.tab === "telemetry") refreshTelemetry();
+    }
+
+    tabs.forEach((btn, idx) => {
+      btn.addEventListener("click", () => activateTab(btn, false));
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          activateTab(tabs[(idx + 1) % tabs.length], true);
+        } else if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          activateTab(tabs[(idx - 1 + tabs.length) % tabs.length], true);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          activateTab(tabs[0], true);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          activateTab(tabs[tabs.length - 1], true);
+        }
       });
     });
 
-    function statusPill(status) {
-      const cls = {
-        COMPLETED: "green", AWAITING_APPROVAL: "amber", RUNNING: "blue",
-        ESCALATED: "purple", FAILED: "red", REJECTED: "red", EXPIRED: "red"
-      }[status] || "blue";
-      return `<span class="pill ${cls}">${status}</span>`;
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
     }
 
-    function esc(s) {
-      return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+    function fmtTime(iso) {
+      if (!iso) return "";
+      try {
+        const d = new Date(iso);
+        return d.toISOString().slice(11, 19) + "Z";
+      } catch {
+        return String(iso);
+      }
+    }
+
+    function statusPill(status) {
+      const s = String(status || "").toUpperCase();
+      const map = {
+        COMPLETED: ["green", "✓"],
+        SUPPORTED: ["green", "✓"],
+        PASSED: ["green", "✓"],
+        AWAITING_APPROVAL: ["amber", "◷"],
+        PENDING: ["amber", "◷"],
+        INCONCLUSIVE: ["amber", "◐"],
+        RUNNING: ["blue", "●"],
+        ESCALATED: ["indigo", "▲"],
+        FAILED: ["red", "✕"],
+        REJECTED: ["red", "✕"],
+        EXPIRED: ["red", "✕"],
+        REFUTED: ["red", "✕"]
+      };
+      const [cls, icon] = map[s] || ["neutral", "•"];
+      const dot = s === "RUNNING" ? '<span class="pulse-dot" aria-hidden="true"></span>' : `<span aria-hidden="true">${icon}</span>`;
+      return `<span class="pill ${cls}">${dot} ${esc(s)}</span>`;
     }
 
     function loadS1Preset(key) {
       const p = S1_PRESETS[key];
+      if (!p) return;
+      document.querySelectorAll("#s1PresetGroup .preset").forEach(b => {
+        b.classList.toggle("active-preset", b.dataset.preset === key);
+      });
       document.getElementById("s1_key").value = `chg-${key}-${Date.now().toString().slice(-5)}`;
       document.getElementById("s1_title").value = p.title;
       document.getElementById("s1_service").value = p.service;
@@ -356,21 +1323,39 @@
     }
 
     async function refreshHealth() {
-      const res = await fetch("/health");
-      const h = await res.json();
-      document.getElementById("healthStrip").innerHTML = `
-        <span class="pill green">API: ${esc(h.status)}</span>
-        <span class="pill blue">DB: ${esc(h.database_backend)}</span>
-        <span class="pill purple">Profile: ${esc(h.model_profile)}</span>
-        <span class="pill amber">Spend: $${h.total_spend_usd.toFixed(4)} / $${h.spend_cap_usd.toFixed(2)}</span>
-      `;
+      try {
+        const res = await fetch("/health");
+        const h = await res.json();
+        const pct = Math.min(100, (h.total_spend_usd / Math.max(0.01, h.spend_cap_usd)) * 100);
+        document.getElementById("healthStrip").innerHTML = `
+          <span class="pill green"><span aria-hidden="true">●</span> API ${esc(h.status)}</span>
+          <span class="pill blue">DB: ${esc(h.database_backend)}</span>
+          <span class="pill neutral">Profile: ${esc(h.model_profile)}</span>
+          <span class="spend-chip" title="Cumulative persisted spend vs. hard spend guard">
+            <span class="num">$${h.total_spend_usd.toFixed(4)} / $${h.spend_cap_usd.toFixed(2)}</span>
+            <span class="spend-meter" aria-hidden="true"><span class="spend-meter-fill" style="width:${Math.max(2, pct).toFixed(1)}%"></span></span>
+          </span>
+          <a class="docs-link" href="/docs" target="_blank" rel="noopener">OpenAPI ↗</a>
+        `;
+      } catch {
+        document.getElementById("healthStrip").innerHTML = `<span class="pill red">✕ API unreachable</span>`;
+      }
+    }
+
+    function stopS1Polling() {
+      if (s1PollTimer) {
+        clearInterval(s1PollTimer);
+        s1PollTimer = null;
+      }
     }
 
     async function submitS1(keepKey = false) {
+      stopS1Polling();
       if (!keepKey && !document.getElementById("s1_key").value.trim()) {
         document.getElementById("s1_key").value = `chg-${Date.now().toString().slice(-6)}`;
       }
       const profile = document.getElementById("s1_profile").value;
+      const asyncMode = document.getElementById("s1_async").checked;
       const body = {
         idempotency_key: document.getElementById("s1_key").value.trim(),
         title: document.getElementById("s1_title").value.trim(),
@@ -382,18 +1367,75 @@
         approval_timeout_seconds: Number(document.getElementById("s1_timeout").value),
         simulate_transient_failures: Number(document.getElementById("s1_fail").value)
       };
-      document.getElementById("s1ResultCard").innerHTML = `<h2>Running S1 Workflow...</h2><p class="muted">Routing through LiteLLM (${esc(profile)}) and LangGraph checkpointer...</p>`;
-      const res = await fetch(`/api/v1/workflows/changes?profile=${encodeURIComponent(profile)}`, {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("s1ResultCard").innerHTML = `<h2>Request Error</h2><div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>`;
-        return;
+
+      const runBtn = document.getElementById("s1RunBtn");
+      runBtn.disabled = true;
+      document.getElementById("s1ResultCard").innerHTML = `
+        <div class="card-header">
+          <h2>Submitting Workflow...</h2>
+          <span class="pill blue"><span class="pulse-dot" aria-hidden="true"></span> ${asyncMode ? "HTTP 202 Async" : "Sync"}</span>
+        </div>
+        <p class="muted">Routing through LiteLLM (<code>${esc(profile)}</code>) and LangGraph durable checkpointer...</p>
+      `;
+
+      try {
+        const url = `/api/v1/workflows/changes?profile=${encodeURIComponent(profile)}&async_mode=${asyncMode ? "true" : "false"}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          document.getElementById("s1ResultCard").innerHTML = `
+            <div class="card-header"><h2>Request Error</h2><span class="pill red">HTTP ${res.status}</span></div>
+            <div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>
+          `;
+          return;
+        }
+
+        const wasAcceptedAsync = res.status === 202;
+        activeS1RunId = data.run_id;
+        s1RunCache.set(data.run_id, data);
+        renderS1Run(data, { httpStatus: res.status, polling: wasAcceptedAsync });
+        refreshS1List();
+        refreshHealth();
+
+        if (wasAcceptedAsync && (data.status === "PENDING" || data.status === "RUNNING")) {
+          startS1Polling(data.run_id);
+        }
+      } finally {
+        runBtn.disabled = false;
       }
-      renderS1Run(data);
-      refreshS1List();
-      refreshHealth();
+    }
+
+    function startS1Polling(runId) {
+      stopS1Polling();
+      let polls = 0;
+      s1PollTimer = setInterval(async () => {
+        polls += 1;
+        if (polls > 120) {
+          stopS1Polling();
+          return;
+        }
+        try {
+          const res = await fetch(`/api/v1/workflows/changes/${encodeURIComponent(runId)}`);
+          if (!res.ok) return;
+          const run = await res.json();
+          s1RunCache.set(run.run_id, run);
+          const stillActive = run.status === "PENDING" || run.status === "RUNNING";
+          if (activeS1RunId === run.run_id) {
+            renderS1Run(run, { httpStatus: 202, polling: stillActive });
+          }
+          if (!stillActive) {
+            stopS1Polling();
+            refreshS1List();
+            refreshHealth();
+          }
+        } catch {
+          // transient poll error; retry on next tick
+        }
+      }, 350);
     }
 
     async function decideS1(runId, decision) {
@@ -401,58 +1443,181 @@
       const comment = document.getElementById("s1_comment")?.value || "";
       const res = await fetch(`/api/v1/workflows/changes/${encodeURIComponent(runId)}/decision`, {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({decision, reviewer, comment})
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision, reviewer, comment })
       });
       const data = await res.json();
       if (!res.ok) {
         alert(data.detail || "Decision failed");
         return;
       }
+      s1RunCache.set(data.run_id, data);
       renderS1Run(data);
       refreshS1List();
       refreshHealth();
     }
 
-    function renderS1Run(run) {
+    function buildS1Stepper(run, isPolling) {
+      const events = run.stage_history || [];
+      const byStage = {};
+      events.forEach(ev => {
+        byStage[ev.stage] = ev;
+      });
+      const retryCount = events.filter(e => e.stage === "canary_rollout" && e.status === "retried").length;
+
+      const stages = [
+        { key: "intake_validation", label: "1. Intake", fallback: "Schema & key" },
+        { key: "ai_classification", label: "2. AI Triage", fallback: "LiteLLM JSON" },
+        { key: "deterministic_policy", label: "3. Policy", fallback: "Risk floor" },
+        { key: "canary_rollout", label: "4. Canary", fallback: "Bounded retry" },
+        { key: "automated_verification", label: "5. Verify", fallback: "Health checks" },
+        {
+          key: run.requires_human_approval ? "human_approval" : "final_promotion",
+          label: run.requires_human_approval ? "6. Approval" : "6. Promote",
+          fallback: run.requires_human_approval ? "Human gate" : "Audit commit"
+        }
+      ];
+
+      let activeAssigned = false;
+      return `<div class="stepper" aria-label="Workflow execution stages">` + stages.map(st => {
+        const ev = byStage[st.key];
+        let cls = "";
+        let icon = "○";
+        let sub = st.fallback;
+
+        if (st.key === "human_approval" && run.status === "COMPLETED") {
+          cls = "done"; icon = "✓"; sub = "Approved & promoted";
+        } else if (ev) {
+          if (ev.status === "completed") {
+            cls = "done"; icon = "✓";
+            sub = st.key === "canary_rollout" && retryCount > 0 ? `OK after ${retryCount} retry` : "Completed";
+          } else if (ev.status === "waiting") {
+            cls = "waiting"; icon = "◷"; sub = "Paused checkpoint";
+          } else if (ev.status === "retried") {
+            cls = "active"; icon = "↻"; sub = `Retrying (${run.rollout_attempts}/3)`;
+            activeAssigned = true;
+          } else if (ev.status === "failed" || ev.status === "rejected" || ev.status === "expired") {
+            cls = "failed"; icon = "✕"; sub = ev.status.toUpperCase();
+          }
+        } else if (isPolling && !activeAssigned && (run.status === "PENDING" || run.status === "RUNNING")) {
+          cls = "active"; icon = "●"; sub = "In progress...";
+          activeAssigned = true;
+        }
+
+        return `
+          <div class="step ${cls}">
+            <div class="step-top"><span>${esc(st.label)}</span><span aria-hidden="true">${icon}</span></div>
+            <div class="step-sub">${esc(sub)}</div>
+          </div>
+        `;
+      }).join("") + `</div>`;
+    }
+
+    function renderS1Run(run, opts = {}) {
+      activeS1RunId = run.run_id;
+      const isPolling = Boolean(opts.polling);
+      const asyncBadge = opts.httpStatus === 202
+        ? `<span class="pill blue">${isPolling ? '<span class="pulse-dot" aria-hidden="true"></span> Live Polling (HTTP 202)' : 'HTTP 202 Async'}</span>`
+        : "";
+
       const dupBanner = run.duplicate_of_existing
-        ? `<div class="banner green"><strong>Idempotency Guard Triggered:</strong> Returned existing run <code>${esc(run.run_id)}</code> without duplicate LLM call or execution.</div>`
+        ? `<div class="banner green"><div class="banner-title">Idempotency Guard Triggered</div>Returned existing run <code>${esc(run.run_id)}</code> with <strong>0 duplicate LLM calls</strong> and 0 duplicate rollout executions.</div>`
         : "";
+
       const overrideBanner = run.policy_decision?.ai_overridden
-        ? `<div class="banner"><strong>Deterministic Policy Override:</strong> AI output was constrained by hard enterprise policy (${esc(run.policy_decision.reasons.join("; "))}).</div>`
+        ? `<div class="banner"><div class="banner-title">Deterministic Policy Override Active</div>Hard enterprise policy constrained the AI suggestion: ${esc((run.policy_decision.reasons || []).join("; "))}</div>`
         : "";
+
       const approvalBox = run.status === "AWAITING_APPROVAL"
-        ? `<div class="banner">
-            <strong>Human Approval Gate (LangGraph Durable Checkpoint)</strong><br/>
-            <span class="muted">Expires at: ${esc(run.approval_expires_at)}</span>
-            <div class="row" style="margin-top:8px;">
-              <input id="s1_reviewer" value="lead@accesscore.example" placeholder="Reviewer" />
-              <input id="s1_comment" value="Canary metrics verified; approved for promotion." placeholder="Comment" />
+        ? `<div class="approval-panel">
+            <h3>Human Approval Required · Durable LangGraph Checkpoint</h3>
+            <div class="approval-note">
+              State is persisted in the database checkpointer and survives process/container restarts. Window expires at <code class="num">${esc(run.approval_expires_at)}</code>.
             </div>
-            <div style="margin-top:8px; display:flex; gap:8px;">
-              <button class="btn approve" onclick="decideS1('${esc(run.run_id)}','approve')">Approve &amp; Resume Checkpoint</button>
-              <button class="btn reject" onclick="decideS1('${esc(run.run_id)}','reject')">Reject Change</button>
+            <div class="form-grid" style="margin-bottom:10px;">
+              <div class="field" style="margin:0;">
+                <label for="s1_reviewer">Approving Engineer</label>
+                <input id="s1_reviewer" type="text" value="lead@accesscore.example" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label for="s1_comment">Decision Rationale</label>
+                <input id="s1_comment" type="text" value="Canary metrics verified; approved for promotion." />
+              </div>
+            </div>
+            <div class="action-row" style="margin:0;">
+              <button type="button" class="btn approve" onclick="decideS1('${esc(run.run_id)}','approve')">Approve &amp; Resume Checkpoint</button>
+              <button type="button" class="btn reject" onclick="decideS1('${esc(run.run_id)}','reject')">Reject Change</button>
             </div>
           </div>`
         : "";
-      const stages = (run.stage_history || []).map(e =>
-        `<li class="${esc(e.status)}"><strong>${esc(e.stage)}</strong> <span class="muted">(${esc(e.status)})</span><br/>${esc(e.detail)}</li>`
-      ).join("");
-      const usage = (run.llm_usage || []).map(u =>
-        `<tr><td>${esc(u.litellm_model)}</td><td>${esc(u.profile)}</td><td>${u.input_tokens}/${u.output_tokens}</td><td>${u.latency_ms}ms</td><td>$${u.estimated_cost_usd.toFixed(6)}</td></tr>`
-      ).join("");
+
+      const stages = (run.stage_history || []).map(e => `
+        <li class="${esc(e.status)}">
+          <div class="timeline-meta">
+            <strong>${esc(e.stage)}</strong>
+            <span class="pill neutral">${esc(e.status)}</span>
+            <span class="muted num">${esc(fmtTime(e.timestamp))}</span>
+          </div>
+          <div class="timeline-detail">${esc(e.detail)}</div>
+        </li>
+      `).join("");
+
+      const usage = (run.llm_usage || []).map(u => `
+        <tr>
+          <td><code>${esc(u.litellm_model)}</code></td>
+          <td>${esc(u.profile)}</td>
+          <td class="num">${u.input_tokens} / ${u.output_tokens}</td>
+          <td class="num">${u.latency_ms} ms</td>
+          <td class="num">$${u.estimated_cost_usd.toFixed(6)}</td>
+        </tr>
+      `).join("");
 
       document.getElementById("s1ResultCard").innerHTML = `
-        <h2>Run ${esc(run.run_id)} ${statusPill(run.status)}</h2>
-        <div class="muted">Key: <code>${esc(run.idempotency_key)}</code> · Rollout Attempts: <strong>${run.rollout_attempts}</strong> · Effective Risk: <strong>${esc(run.policy_decision?.effective_risk || "-")}</strong></div>
-        ${dupBanner}${overrideBanner}${approvalBox}
-        ${run.error_message ? `<div class="banner red"><strong>Error / Reason:</strong> ${esc(run.error_message)}</div>` : ""}
-        <h3>Stage History &amp; Audit Trail</h3>
-        <ul class="timeline">${stages}</ul>
-        <h3>LiteLLM Telemetry</h3>
-        <table><thead><tr><th>Model</th><th>Profile</th><th>In/Out Tok</th><th>Latency</th><th>Est. Cost</th></tr></thead><tbody>${usage || '<tr><td colspan="5" class="muted">No LLM calls recorded</td></tr>'}</tbody></table>
-        <h3>Structured Snapshot</h3>
-        <pre>${esc(JSON.stringify({classification: run.classification, policy_decision: run.policy_decision, verification_checks: run.verification_checks}, null, 2))}</pre>
+        <div class="card-header">
+          <h2>Run <code>${esc(run.run_id)}</code> ${statusPill(run.status)} ${asyncBadge}</h2>
+          <span class="pill neutral">${esc(run.request?.environment || "-")} · ${esc(run.request?.service || "-")}</span>
+        </div>
+
+        <div class="meta-strip">
+          <span>Key: <code>${esc(run.idempotency_key)}</code></span>
+          <span>Rollout Attempts: <strong class="num">${run.rollout_attempts}</strong></span>
+          <span>Effective Risk: <strong>${esc(run.policy_decision?.effective_risk || "pending")}</strong></span>
+          <span>AI Risk: <strong>${esc(run.classification?.risk_level || "pending")}</strong></span>
+        </div>
+
+        ${buildS1Stepper(run, isPolling)}
+        ${dupBanner}
+        ${overrideBanner}
+        ${approvalBox}
+        ${run.error_message ? `<div class="banner red"><div class="banner-title">Terminal / Policy Detail</div>${esc(run.error_message)}</div>` : ""}
+
+        <div class="section-title">Stage History &amp; Audit Trail</div>
+        <ul class="timeline">${stages || '<li class="muted">Awaiting stages...</li>'}</ul>
+
+        <div class="section-title">LiteLLM Telemetry</div>
+        <div class="table-wrap" role="region" tabindex="0" aria-label="S1 LiteLLM telemetry">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Profile</th>
+                <th scope="col">In / Out Tokens</th>
+                <th scope="col">Latency</th>
+                <th scope="col">Est. Cost</th>
+              </tr>
+            </thead>
+            <tbody>${usage || '<tr><td colspan="5" class="muted">No LLM calls recorded yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+
+        <details>
+          <summary>Inspect Structured JSON Snapshot (Classification, Policy Decision &amp; Verification Checks)</summary>
+          <pre>${esc(JSON.stringify({
+            classification: run.classification,
+            policy_decision: run.policy_decision,
+            verification_checks: run.verification_checks
+          }, null, 2))}</pre>
+        </details>
       `;
     }
 
@@ -460,24 +1625,58 @@
       const res = await fetch("/api/v1/workflows/changes?limit=12");
       const runs = await res.json();
       if (!runs.length) {
-        document.getElementById("s1History").innerHTML = '<span class="muted">No workflow runs yet.</span>';
+        document.getElementById("s1History").innerHTML = '<div class="empty-state">No workflow runs recorded yet.</div>';
         return;
       }
-      document.getElementById("s1History").innerHTML = `<table><thead><tr><th>Run</th><th>Title</th><th>Status</th></tr></thead><tbody>` +
-        runs.map(r => `<tr style="cursor:pointer" onclick='renderS1Run(${JSON.stringify(r).replace(/'/g,"&#39;")})'><td><code>${esc(r.run_id)}</code></td><td>${esc(r.request.title)}</td><td>${statusPill(r.status)}</td></tr>`).join("") +
-        `</tbody></table>`;
+      runs.forEach(r => s1RunCache.set(r.run_id, r));
+      document.getElementById("s1History").innerHTML = `
+        <div class="table-wrap" role="region" tabindex="0" aria-label="Recent workflow runs">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Run</th>
+                <th scope="col">Title</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${runs.map(r => `
+                <tr class="clickable ${r.run_id === activeS1RunId ? "selected-row" : ""}" data-run-id="${esc(r.run_id)}">
+                  <td><code>${esc(r.run_id)}</code></td>
+                  <td>${esc(r.request.title)}</td>
+                  <td>${statusPill(r.status)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.querySelectorAll("#s1History tr.clickable").forEach(row => {
+        row.addEventListener("click", () => {
+          stopS1Polling();
+          const r = s1RunCache.get(row.dataset.runId);
+          if (r) {
+            renderS1Run(r);
+            document.querySelectorAll("#s1History tr.clickable").forEach(x => x.classList.toggle("selected-row", x === row));
+          }
+        });
+      });
     }
 
     async function loadS2Samples() {
       const res = await fetch("/api/v1/incidents/samples");
       sampleIncidents = await res.json();
       document.getElementById("s2Presets").innerHTML = sampleIncidents.map((s, idx) =>
-        `<button class="btn" onclick="selectS2Sample(${idx})">${esc(s.incident_id)}: ${esc(s.service)}</button>`
+        `<button type="button" class="btn preset ${idx === 0 ? "active-preset" : ""}" data-idx="${idx}" onclick="selectS2Sample(${idx})"><code>${esc(s.incident_id)}</code> ${esc(s.service)}</button>`
       ).join("");
     }
 
     function selectS2Sample(idx) {
       const s = sampleIncidents[idx];
+      if (!s) return;
+      document.querySelectorAll("#s2Presets .preset").forEach(b => {
+        b.classList.toggle("active-preset", Number(b.dataset.idx) === idx);
+      });
       document.getElementById("s2_id").value = s.incident_id;
       document.getElementById("s2_title").value = s.title;
       document.getElementById("s2_service").value = s.service;
@@ -485,7 +1684,15 @@
       document.getElementById("s2_desc").value = s.description;
     }
 
+    function stopS2Timer() {
+      if (s2ElapsedTimer) {
+        clearInterval(s2ElapsedTimer);
+        s2ElapsedTimer = null;
+      }
+    }
+
     async function submitS2() {
+      stopS2Timer();
       const profile = document.getElementById("s2_profile").value;
       const body = {
         incident_id: document.getElementById("s2_id").value.trim(),
@@ -494,68 +1701,194 @@
         severity: document.getElementById("s2_sev").value,
         description: document.getElementById("s2_desc").value.trim()
       };
-      document.getElementById("s2ResultCard").innerHTML = `<h2>Investigating Incident...</h2><p class="muted">Parsing, planning read-only tools, validating across sources, and verifying citations (${esc(profile)})...</p>`;
-      const res = await fetch(`/api/v1/incidents/investigate?profile=${encodeURIComponent(profile)}`, {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("s2ResultCard").innerHTML = `<h2>Investigation Error</h2><div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>`;
-        return;
+
+      const btn = document.getElementById("s2RunBtn");
+      btn.disabled = true;
+      const started = Date.now();
+      document.getElementById("s2ResultCard").innerHTML = `
+        <div class="card-header">
+          <h2>Investigating <code>${esc(body.incident_id)}</code>...</h2>
+          <span class="pill blue"><span class="pulse-dot" aria-hidden="true"></span> <span id="s2Timer" class="num">0.0s</span></span>
+        </div>
+        <p class="muted">Running structured parse, planning, bounded native LiteLLM <code>tool_calls</code> across read-only sources (logs, config, metrics, runbooks), cross-source validation, and anti-fabrication verification (profile: <code>${esc(profile)}</code>)...</p>
+      `;
+      s2ElapsedTimer = setInterval(() => {
+        const el = document.getElementById("s2Timer");
+        if (el) el.textContent = ((Date.now() - started) / 1000).toFixed(1) + "s";
+      }, 200);
+
+      try {
+        const res = await fetch(`/api/v1/incidents/investigate?profile=${encodeURIComponent(profile)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          document.getElementById("s2ResultCard").innerHTML = `
+            <div class="card-header"><h2>Investigation Error</h2><span class="pill red">HTTP ${res.status}</span></div>
+            <div class="banner red">${esc(data.detail || JSON.stringify(data))}</div>
+          `;
+          return;
+        }
+        s2ReportCache.set(data.run_id, data);
+        renderS2Report(data);
+        refreshS2List();
+        refreshHealth();
+      } finally {
+        stopS2Timer();
+        btn.disabled = false;
       }
-      renderS2Report(data);
-      refreshS2List();
-      refreshHealth();
     }
 
     function renderS2Report(r) {
-      const escBanner = (r.abstained || r.escalated)
-        ? `<div class="banner ${r.abstained ? 'red' : ''}"><strong>${r.abstained ? 'Calibrated Abstention &amp; Escalation' : 'Escalated (Authority Boundary)'}:</strong> ${esc(r.escalation_reason || 'Escalated for engineer review.')}</div>`
-        : `<div class="banner green"><strong>Probable Root Cause (Confidence ${(r.confidence * 100).toFixed(0)}%):</strong> ${esc(r.probable_root_cause)}</div>`;
+      activeS2RunId = r.run_id;
+      const confPct = Math.round((r.confidence || 0) * 100);
+      const confCls = confPct >= 75 ? "" : confPct >= 50 ? "mid" : "low";
 
-      const fabBanner = (r.fabricated_citations_caught || []).length
-        ? `<div class="banner red"><strong>Anti-Fabrication Guard Caught Unobserved IDs:</strong> ${esc(r.fabricated_citations_caught.join(", "))}</div>`
-        : "";
+      const primaryBanner = r.abstained
+        ? `<div class="banner red"><div class="banner-title">Calibrated Abstention &amp; Escalation <span class="pill red">Insufficient Evidence</span></div>${esc(r.escalation_reason || "Abstained due to missing or conflicting telemetry.")}</div>`
+        : r.escalated
+          ? `<div class="banner indigo"><div class="banner-title">Escalated · Authority Boundary <span class="pill indigo">Privileged Action Blocked</span></div>${esc(r.escalation_reason || "Escalated for privileged engineer action.")}${r.probable_root_cause ? `<div style="margin-top:6px;"><strong>Observed Root Cause:</strong> ${esc(r.probable_root_cause)}</div>` : ""}</div>`
+          : `<div class="banner green"><div class="banner-title">Probable Root Cause <span class="pill green">Grounded</span></div>${esc(r.probable_root_cause)}</div>`;
+
+      const fabList = r.fabricated_citations_caught || [];
+      const fabStrip = fabList.length
+        ? `<div class="banner red"><div class="banner-title">Anti-Fabrication Guard Caught Unobserved IDs</div>Stripped fabricated citations before output: <code>${esc(fabList.join(", "))}</code></div>`
+        : `<div class="banner blue" style="padding:8px 12px;"><span class="pill green">✓ 0 Fabricated Citations</span> <span class="muted" style="margin-left:6px;">Every cited evidence ID was verified against deterministic read-only tool outputs.</span></div>`;
 
       const hyps = (r.hypotheses || []).map(h => `
-        <div class="evidence-item">
-          <strong>${esc(h.hypothesis_id)}</strong> ${statusPill(h.status.toUpperCase())} — ${esc(h.description)}<br/>
-          <span class="muted">Supporting: ${(h.supporting_evidence_ids || []).join(", ") || "none"} · Contradicting: ${(h.contradicting_evidence_ids || []).join(", ") || "none"}</span>
-        </div>`).join("");
+        <div class="well">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <strong><code>${esc(h.hypothesis_id)}</code></strong>
+            ${statusPill(h.status)}
+          </div>
+          <div>${esc(h.description)}</div>
+          <div class="muted" style="margin-top:6px;">
+            Supporting: ${(h.supporting_evidence_ids || []).map(id => `<span class="ev-id">${esc(id)}</span>`).join("") || "none"}
+            &nbsp;·&nbsp;
+            Contradicting: ${(h.contradicting_evidence_ids || []).map(id => `<span class="ev-id">${esc(id)}</span>`).join("") || "none"}
+          </div>
+        </div>
+      `).join("");
 
-      const tools = (r.tool_audit_trail || []).map(t =>
-        `<tr><td>${esc(t.phase)}</td><td><code>${esc(t.tool)}</code></td><td>${t.hits_count}</td><td>${esc((t.evidence_ids || []).join(", ") || "-")}</td></tr>`
-      ).join("");
+      const tools = (r.tool_audit_trail || []).map(t => {
+        const mech = t.invoked_by === "llm_native_tool_call"
+          ? `<span class="pill blue">Native LLM tool_call</span>`
+          : `<span class="pill neutral">Coverage floor</span>`;
+        return `
+          <tr>
+            <td>${mech}</td>
+            <td>${esc(t.phase)}</td>
+            <td><code>${esc(t.tool)}</code></td>
+            <td class="num">${t.hits_count}</td>
+            <td>${(t.evidence_ids || []).map(id => `<span class="ev-id">${esc(id)}</span>`).join("") || '<span class="muted">none</span>'}</td>
+          </tr>
+        `;
+      }).join("");
 
-      const evHtml = (r.observed_evidence || []).map(e =>
-        `<div class="evidence-item"><strong>${esc(e.evidence_id)}</strong> <span class="pill blue">${esc(e.source)}</span> ${esc(e.summary)}<br/><span class="muted">${esc(e.content)}</span></div>`
-      ).join("");
+      const evHtml = (r.observed_evidence || []).map(e => `
+        <div class="well">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <span class="ev-id">${esc(e.evidence_id)}</span>
+            <span class="pill neutral">${esc(e.source)}</span>
+            <strong>${esc(e.summary)}</strong>
+          </div>
+          <div class="muted mono" style="font-size:12px;">${esc(e.content)}</div>
+        </div>
+      `).join("");
 
-      const actions = (r.recommended_actions || []).map(a =>
-        `<li><strong>[${esc(a.impact.toUpperCase())}]</strong> ${esc(a.action)} <span class="pill amber">${a.requires_engineer_review ? "Engineer Review Required" : "Low Impact"}</span> <span class="pill green">Auto-Executed: ${a.auto_executed}</span></li>`
-      ).join("");
+      const actions = (r.recommended_actions || []).map(a => `
+        <li>
+          <div><strong>[${esc(a.impact.toUpperCase())}]</strong> ${esc(a.action)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="pill amber">${a.requires_engineer_review ? "Engineer Review Required" : "Low Impact"}</span>
+            <span class="pill green">Auto-Executed: ${a.auto_executed}</span>
+          </div>
+        </li>
+      `).join("");
 
-      const usage = (r.llm_usage || []).map(u =>
-        `<tr><td>${esc(u.task)}</td><td>${esc(u.litellm_model)}</td><td>${u.input_tokens}/${u.output_tokens}</td><td>$${u.estimated_cost_usd.toFixed(6)}</td></tr>`
-      ).join("");
+      const usage = (r.llm_usage || []).map(u => `
+        <tr>
+          <td><code>${esc(u.task)}</code></td>
+          <td><code>${esc(u.litellm_model)}</code></td>
+          <td class="num">${u.input_tokens} / ${u.output_tokens}</td>
+          <td class="num">${u.latency_ms} ms</td>
+          <td class="num">$${u.estimated_cost_usd.toFixed(6)}</td>
+        </tr>
+      `).join("");
+
+      const nativeCount = (r.tool_audit_trail || []).filter(t => t.invoked_by === "llm_native_tool_call").length;
 
       document.getElementById("s2ResultCard").innerHTML = `
-        <h2>${esc(r.incident_id)} (${esc(r.run_id)}) ${statusPill(r.status)}</h2>
-        <div class="muted">Sources Inspected: <strong>${esc((r.sources_inspected || []).join(", "))}</strong> · Cross-Source Validation: <strong>${r.validation_performed}</strong> · Confidence: <strong>${(r.confidence * 100).toFixed(0)}%</strong></div>
-        ${escBanner}${fabBanner}
-        <h3>Competing Hypotheses</h3>${hyps || '<p class="muted">None</p>'}
-        <h3>Inferred Conclusions vs. Unresolved Questions</h3>
-        <div class="row">
-          <div class="evidence-item"><strong>Inferred Conclusions</strong><ul>${(r.inferred_conclusions || []).map(c => `<li>${esc(c)}</li>`).join("") || '<li class="muted">None</li>'}</ul></div>
-          <div class="evidence-item"><strong>Unresolved Questions</strong><ul>${(r.unresolved_questions || []).map(q => `<li>${esc(q)}</li>`).join("") || '<li class="muted">None</li>'}</ul></div>
+        <div class="card-header">
+          <h2><code>${esc(r.incident_id)}</code> ${statusPill(r.status)}</h2>
+          <span class="muted mono">${esc(r.run_id)}</span>
         </div>
-        <h3>Recommended Actions (Never Auto-Executed)</h3>
-        <ul>${actions}</ul>
-        <h3>Read-Only Tool Audit Trail</h3>
-        <table><thead><tr><th>Phase</th><th>Tool</th><th>Hits</th><th>Evidence IDs</th></tr></thead><tbody>${tools}</tbody></table>
-        <h3>Observed Evidence</h3>${evHtml || '<p class="muted">No matching records observed.</p>'}
-        <h3>LiteLLM Usage</h3>
-        <table><thead><tr><th>Task</th><th>Model</th><th>In/Out Tok</th><th>Est. Cost</th></tr></thead><tbody>${usage}</tbody></table>
+
+        <div class="confidence-row">
+          <span>Confidence: <strong class="num">${confPct}%</strong></span>
+          <span class="conf-bar" aria-hidden="true"><span class="conf-fill ${confCls}" style="width:${confPct}%"></span></span>
+          <span>Sources (${(r.sources_inspected || []).length}): ${(r.sources_inspected || []).map(s => `<span class="pill neutral">${esc(s)}</span>`).join(" ")}</span>
+          <span class="pill ${r.validation_performed ? "green" : "amber"}">Cross-Source Validation: ${r.validation_performed}</span>
+          <span class="pill blue">Native Tool Calls: ${nativeCount}</span>
+        </div>
+
+        ${primaryBanner}
+        ${fabStrip}
+
+        <div class="section-title">Competing Hypotheses</div>
+        ${hyps || '<p class="muted">No hypotheses returned.</p>'}
+
+        <div class="section-title">Inferred Conclusions vs. Unresolved Questions</div>
+        <div class="sub-grid">
+          <div class="well">
+            <strong>Inferred Conclusions</strong>
+            <ul>${(r.inferred_conclusions || []).map(c => `<li>${esc(c)}</li>`).join("") || '<li class="muted">None (abstained)</li>'}</ul>
+          </div>
+          <div class="well">
+            <strong>Unresolved Questions</strong>
+            <ul>${(r.unresolved_questions || []).map(q => `<li>${esc(q)}</li>`).join("") || '<li class="muted">None remaining</li>'}</ul>
+          </div>
+        </div>
+
+        <div class="section-title">Recommended Remediation (Human-Reviewed Only)</div>
+        <ul class="action-list">${actions || '<li class="muted">No actions proposed.</li>'}</ul>
+
+        <div class="section-title">Read-Only Tool Audit Trail</div>
+        <div class="table-wrap" role="region" tabindex="0" aria-label="S2 read-only tool audit trail">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Mechanism</th>
+                <th scope="col">Phase</th>
+                <th scope="col">Tool</th>
+                <th scope="col">Hits</th>
+                <th scope="col">Observed Evidence IDs</th>
+              </tr>
+            </thead>
+            <tbody>${tools}</tbody>
+          </table>
+        </div>
+
+        <div class="section-title">Observed Evidence Records (${(r.observed_evidence || []).length})</div>
+        ${evHtml || '<div class="empty-state">No matching synthetic records observed for this incident.</div>'}
+
+        <div class="section-title">LiteLLM Usage</div>
+        <div class="table-wrap" role="region" tabindex="0" aria-label="S2 LiteLLM usage">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Task</th>
+                <th scope="col">Model</th>
+                <th scope="col">In / Out Tokens</th>
+                <th scope="col">Latency</th>
+                <th scope="col">Est. Cost</th>
+              </tr>
+            </thead>
+            <tbody>${usage}</tbody>
+          </table>
+        </div>
       `;
     }
 
@@ -563,64 +1896,266 @@
       const res = await fetch("/api/v1/incidents?limit=12");
       const items = await res.json();
       if (!items.length) {
-        document.getElementById("s2History").innerHTML = '<span class="muted">No investigations yet.</span>';
+        document.getElementById("s2History").innerHTML = '<div class="empty-state">No investigations recorded yet.</div>';
         return;
       }
-      document.getElementById("s2History").innerHTML = `<table><thead><tr><th>Incident</th><th>Service</th><th>Status</th></tr></thead><tbody>` +
-        items.map(r => `<tr style="cursor:pointer" onclick='renderS2Report(${JSON.stringify(r).replace(/'/g,"&#39;")})'><td><code>${esc(r.incident_id)}</code></td><td>${esc(r.request.service)}</td><td>${statusPill(r.status)}</td></tr>`).join("") +
-        `</tbody></table>`;
+      items.forEach(r => s2ReportCache.set(r.run_id, r));
+      document.getElementById("s2History").innerHTML = `
+        <div class="table-wrap" role="region" tabindex="0" aria-label="Recent investigations">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Incident</th>
+                <th scope="col">Service</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(r => `
+                <tr class="clickable ${r.run_id === activeS2RunId ? "selected-row" : ""}" data-run-id="${esc(r.run_id)}">
+                  <td><code>${esc(r.incident_id)}</code></td>
+                  <td>${esc(r.request.service)}</td>
+                  <td>${statusPill(r.status)}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+      document.querySelectorAll("#s2History tr.clickable").forEach(row => {
+        row.addEventListener("click", () => {
+          const r = s2ReportCache.get(row.dataset.runId);
+          if (r) {
+            renderS2Report(r);
+            document.querySelectorAll("#s2History tr.clickable").forEach(x => x.classList.toggle("selected-row", x === row));
+          }
+        });
+      });
     }
 
     async function refreshTelemetry() {
-      const [tRes, eRes] = await Promise.all([fetch("/api/v1/telemetry/summary"), fetch("/api/v1/evals/latest")]);
+      const [tRes, eRes] = await Promise.all([
+        fetch("/api/v1/telemetry/summary"),
+        fetch("/api/v1/evals/latest")
+      ]);
       const t = await tRes.json();
       const e = await eRes.json();
 
-      document.getElementById("telemetryKpis").innerHTML = `
-        <div class="kpi"><div class="label">Total LiteLLM Calls</div><div class="val">${t.total_calls}</div></div>
-        <div class="kpi"><div class="label">Persisted Spend</div><div class="val">$${t.persisted_total_cost_usd.toFixed(4)}</div></div>
-        <div class="kpi"><div class="label">Hard Spend Cap</div><div class="val">$${t.spend_cap_usd.toFixed(2)}</div></div>
-        <div class="kpi"><div class="label">Default Profile</div><div class="val">${esc(t.active_profile)}</div></div>
-      `;
-      document.getElementById("telemetryTable").innerHTML = t.by_model.length
-        ? `<table><thead><tr><th>Model</th><th>Calls</th><th>Input Tok</th><th>Output Tok</th><th>Avg Latency</th><th>Retries</th><th>Cache Hits</th><th>Cost USD</th></tr></thead><tbody>` +
-          t.by_model.map(m => `<tr><td><code>${esc(m.model)}</code></td><td>${m.calls}</td><td>${m.input_tokens}</td><td>${m.output_tokens}</td><td>${m.avg_latency_ms}ms</td><td>${m.retries}</td><td>${m.cache_hits}</td><td>$${m.estimated_cost_usd.toFixed(6)}</td></tr>`).join("") +
-          `</tbody></table>`
-        : '<span class="muted">No live calls recorded yet. Run a workflow or investigation to populate live telemetry.</span>';
+      const c = e.available ? (e.comparison || {}) : {};
+      const spendPct = Math.min(100, (t.persisted_total_cost_usd / Math.max(0.01, t.spend_cap_usd)) * 100);
+      const guardText = !e.available
+        ? "Not run"
+        : c.quality_guardrail_passed ? "PASSED" : "FAILED";
 
+      document.getElementById("telemetryKpis").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">Live Persisted Calls</div>
+          <div class="kpi-val num">${t.total_calls}</div>
+          <div class="kpi-sub">Default profile: <code>${esc(t.active_profile)}</code></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Persisted Spend vs. Cap</div>
+          <div class="kpi-val num">$${t.persisted_total_cost_usd.toFixed(4)}</div>
+          <div class="kpi-sub">Cap: $${t.spend_cap_usd.toFixed(2)} (${spendPct.toFixed(2)}% used)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Benchmark Cost Reduction</div>
+          <div class="kpi-val num" style="color:var(--green);">${e.available ? `-${c.cost_reduction_pct ?? 0}%` : "—"}</div>
+          <div class="kpi-sub">${e.available ? `$${(c.baseline_total_cost_usd ?? 0).toFixed(4)} → $${(c.optimized_total_cost_usd ?? 0).toFixed(4)}` : "Run eval harness"}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Quality Guardrail (&ge; 85%)</div>
+          <div class="kpi-val" style="color:${guardText === "PASSED" ? "var(--green)" : "var(--muted)"};">${guardText}</div>
+          <div class="kpi-sub">${e.available ? `S1 ${((c.s1_optimized_pass_rate || 0) * 100).toFixed(0)}% · S2 ${((c.s2_optimized_pass_rate || 0) * 100).toFixed(0)}%` : "Awaiting benchmark"}</div>
+        </div>
+      `;
+
+      document.getElementById("telemetryTable").innerHTML = t.by_model.length
+        ? `<div class="table-wrap" role="region" tabindex="0" aria-label="Live LiteLLM usage by model">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Calls</th>
+                  <th scope="col">Input Tok</th>
+                  <th scope="col">Output Tok</th>
+                  <th scope="col">Avg Latency</th>
+                  <th scope="col">Retries</th>
+                  <th scope="col">Cache Hits</th>
+                  <th scope="col">Cost USD</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${t.by_model.map(m => `
+                  <tr>
+                    <td><code>${esc(m.model)}</code></td>
+                    <td class="num">${m.calls}</td>
+                    <td class="num">${m.input_tokens.toLocaleString()}</td>
+                    <td class="num">${m.output_tokens.toLocaleString()}</td>
+                    <td class="num">${m.avg_latency_ms} ms</td>
+                    <td class="num">${m.retries}</td>
+                    <td class="num">${m.cache_hits}</td>
+                    <td class="num">$${m.estimated_cost_usd.toFixed(6)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>`
+        : '<div class="empty-state">No live calls persisted yet. Run a workflow or investigation to populate live database telemetry.</div>';
+
+      const recent = t.recent_calls || [];
+      document.getElementById("recentCallsWrap").innerHTML = recent.length
+        ? `<details>
+            <summary>Recent Persisted LiteLLM Calls (${recent.length})</summary>
+            <div style="padding:10px;">
+              <div class="table-wrap" role="region" tabindex="0" aria-label="Recent LiteLLM calls">
+                <table>
+                  <thead>
+                    <tr><th scope="col">Time</th><th scope="col">Scenario</th><th scope="col">Task</th><th scope="col">Model</th><th scope="col">In/Out</th><th scope="col">Latency</th><th scope="col">Cost</th></tr>
+                  </thead>
+                  <tbody>
+                    ${recent.map(r => `
+                      <tr>
+                        <td class="num">${esc(fmtTime(r.created_at))}</td>
+                        <td>${esc(r.scenario)}</td>
+                        <td><code>${esc(r.task)}</code></td>
+                        <td><code>${esc(r.litellm_model)}</code></td>
+                        <td class="num">${r.input_tokens}/${r.output_tokens}</td>
+                        <td class="num">${r.latency_ms} ms</td>
+                        <td class="num">$${r.estimated_cost_usd.toFixed(6)}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </details>`
+        : "";
+
+      const evalCard = document.getElementById("evalByModelCard");
       if (!e.available) {
-        document.getElementById("evalSection").innerHTML = '<span class="muted">Run the evaluation harness (<code>uv run python -m evals.run_evals</code>) to populate baseline vs. optimized benchmark metrics.</span>';
-      } else {
-        const c = e.comparison || {};
-        const b = e.profiles?.baseline || {};
-        const o = e.profiles?.optimized || {};
-        const guardPill = c.quality_guardrail_passed
-          ? '<span class="pill green">QUALITY GUARDRAIL PASSED</span>'
-          : '<span class="pill red">QUALITY GUARDRAIL FAILED</span>';
-        const pct = v => (typeof v === "number" ? (v * 100).toFixed(1) + "%" : "-");
-        document.getElementById("evalSection").innerHTML = `
-          <div style="margin-bottom:12px;">
-            <span class="pill blue">Mode: ${esc(e.mode)}</span>
-            <span class="pill purple">Cost Reduction: ${c.cost_reduction_pct ?? 0}%</span>
-            ${guardPill}
-            <span class="muted" style="margin-left:8px;">Generated: ${esc(e.generated_at)}</span>
-          </div>
+        document.getElementById("evalBadgeSlot").innerHTML = "";
+        document.getElementById("evalSection").innerHTML = '<div class="empty-state">Run <code>uv run python -m evals.run_evals --mode live</code> to populate baseline vs. optimized benchmark metrics.</div>';
+        evalCard.hidden = true;
+        return;
+      }
+
+      const b = e.profiles?.baseline || {};
+      const o = e.profiles?.optimized || {};
+      const pct = v => (typeof v === "number" ? (v * 100).toFixed(1) + "%" : "—");
+      document.getElementById("evalBadgeSlot").innerHTML = `
+        <span class="pill blue">Mode: ${esc(e.mode)}</span>
+        ${c.quality_guardrail_passed ? '<span class="pill green">✓ Guardrail Passed</span>' : '<span class="pill red">✕ Guardrail Failed</span>'}
+      `;
+
+      document.getElementById("evalSection").innerHTML = `
+        <div class="meta-strip">
+          <span>Generated: <strong class="num">${esc(e.generated_at)}</strong></span>
+          <span>Total Cases: <strong class="num">${(b.combined?.total_cases ?? 22)}</strong></span>
+          <span>Combined Cost Reduction: <strong class="num" style="color:var(--green);">-${c.cost_reduction_pct ?? 0}%</strong></span>
+        </div>
+        <div class="table-wrap" role="region" tabindex="0" aria-label="Evaluation comparison table">
           <table>
             <thead>
-              <tr><th>Scenario &amp; Metric</th><th>Baseline (Sonnet All)</th><th>Optimized (Haiku + Sonnet)</th></tr>
+              <tr>
+                <th scope="col">Scenario &amp; Metric</th>
+                <th scope="col">Baseline (Sonnet All)</th>
+                <th scope="col">Optimized (Haiku + Adaptive Sonnet)</th>
+              </tr>
             </thead>
             <tbody>
-              <tr><td><strong>S1 Workflow</strong> — Overall Pass Rate (${b.s1_workflow?.dataset_size || 0} cases)</td><td>${pct(b.s1_workflow?.metrics?.overall_pass_rate)}</td><td>${pct(o.s1_workflow?.metrics?.overall_pass_rate)}</td></tr>
-              <tr><td>S1 — Approval Enforcement / Duplicate Prevention / State Resume</td><td>${pct(b.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(b.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(b.s1_workflow?.metrics?.state_resume_success_rate)}</td><td>${pct(o.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(o.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(o.s1_workflow?.metrics?.state_resume_success_rate)}</td></tr>
-              <tr><td>S1 — Total Cost USD (Avg/Case)</td><td>$${(b.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td><td>$${(o.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td></tr>
-              <tr><td><strong>S2 Incident</strong> — Overall Pass Rate (${b.s2_incident?.dataset_size || 0} cases)</td><td>${pct(b.s2_incident?.metrics?.overall_pass_rate)}</td><td>${pct(o.s2_incident?.metrics?.overall_pass_rate)}</td></tr>
-              <tr><td>S2 — Root-Cause / Evidence Precision / Abstention &amp; Escalation</td><td>${pct(b.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(b.s2_incident?.metrics?.evidence_precision)} / ${pct(b.s2_incident?.metrics?.abstention_escalation_accuracy)}</td><td>${pct(o.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(o.s2_incident?.metrics?.evidence_precision)} / ${pct(o.s2_incident?.metrics?.abstention_escalation_accuracy)}</td></tr>
-              <tr><td>S2 — Unsupported Claim Rate / Safe Remediation</td><td>${pct(b.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(b.s2_incident?.metrics?.safe_remediation_rate)}</td><td>${pct(o.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(o.s2_incident?.metrics?.safe_remediation_rate)}</td></tr>
-              <tr><td>S2 — Total Cost USD (Avg/Case)</td><td>$${(b.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td><td>$${(o.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td></tr>
-              <tr><td><strong>Combined Total (22 Cases)</strong></td><td><strong>$${(c.baseline_total_cost_usd ?? 0).toFixed(5)}</strong></td><td><strong>$${(c.optimized_total_cost_usd ?? 0).toFixed(5)} (-${c.cost_reduction_pct ?? 0}%)</strong></td></tr>
+              <tr>
+                <td><strong>S1 Workflow</strong> — Overall Pass Rate (${b.s1_workflow?.dataset_size || 0} cases)</td>
+                <td class="num">${pct(b.s1_workflow?.metrics?.overall_pass_rate)}</td>
+                <td class="num"><strong>${pct(o.s1_workflow?.metrics?.overall_pass_rate)}</strong></td>
+              </tr>
+              <tr>
+                <td>S1 — Approval Enforcement / Duplicate Prevention / State Resume</td>
+                <td class="num">${pct(b.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(b.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(b.s1_workflow?.metrics?.state_resume_success_rate)}</td>
+                <td class="num">${pct(o.s1_workflow?.metrics?.approval_enforcement_rate)} / ${pct(o.s1_workflow?.metrics?.duplicate_prevention_rate)} / ${pct(o.s1_workflow?.metrics?.state_resume_success_rate)}</td>
+              </tr>
+              <tr>
+                <td>S1 — Total Cost USD (Avg / Case)</td>
+                <td class="num">$${(b.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td>
+                <td class="num">$${(o.s1_workflow?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s1_workflow?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td>
+              </tr>
+              <tr>
+                <td><strong>S2 Incident</strong> — Overall Pass Rate (${b.s2_incident?.dataset_size || 0} cases)</td>
+                <td class="num">${pct(b.s2_incident?.metrics?.overall_pass_rate)}</td>
+                <td class="num"><strong>${pct(o.s2_incident?.metrics?.overall_pass_rate)}</strong></td>
+              </tr>
+              <tr>
+                <td>S2 — Root-Cause / Evidence Precision / Abstention &amp; Escalation</td>
+                <td class="num">${pct(b.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(b.s2_incident?.metrics?.evidence_precision)} / ${pct(b.s2_incident?.metrics?.abstention_escalation_accuracy)}</td>
+                <td class="num">${pct(o.s2_incident?.metrics?.root_cause_accuracy)} / ${pct(o.s2_incident?.metrics?.evidence_precision)} / ${pct(o.s2_incident?.metrics?.abstention_escalation_accuracy)}</td>
+              </tr>
+              <tr>
+                <td>S2 — Unsupported Claim Rate / Safe Remediation</td>
+                <td class="num">${pct(b.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(b.s2_incident?.metrics?.safe_remediation_rate)}</td>
+                <td class="num">${pct(o.s2_incident?.metrics?.unsupported_claim_rate)} / ${pct(o.s2_incident?.metrics?.safe_remediation_rate)}</td>
+              </tr>
+              <tr>
+                <td>S2 — Total Cost USD (Avg / Case)</td>
+                <td class="num">$${(b.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(b.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td>
+                <td class="num">$${(o.s2_incident?.cost?.total_cost_usd ?? 0).toFixed(5)} ($${(o.s2_incident?.cost?.avg_cost_per_case_usd ?? 0).toFixed(5)})</td>
+              </tr>
+              <tr>
+                <td><strong>Combined Total (${b.combined?.total_cases ?? 22} Cases)</strong></td>
+                <td class="num"><strong>$${(c.baseline_total_cost_usd ?? 0).toFixed(5)}</strong></td>
+                <td class="num"><strong style="color:var(--green);">$${(c.optimized_total_cost_usd ?? 0).toFixed(5)} (-${c.cost_reduction_pct ?? 0}%)</strong></td>
+              </tr>
             </tbody>
           </table>
+        </div>
+      `;
+
+      // Render exact per-model benchmark breakdown when present in summary.json
+      const rows = [];
+      [["baseline", "S1", b.s1_workflow?.cost?.by_model],
+       ["baseline", "S2", b.s2_incident?.cost?.by_model],
+       ["optimized", "S1", o.s1_workflow?.cost?.by_model],
+       ["optimized", "S2", o.s2_incident?.cost?.by_model]].forEach(([prof, sc, list]) => {
+        (list || []).forEach(m => rows.push({ prof, sc, ...m }));
+      });
+
+      if (rows.length) {
+        evalCard.hidden = false;
+        document.getElementById("evalByModelTable").innerHTML = `
+          <div class="table-wrap" role="region" tabindex="0" aria-label="Measured benchmark per-model breakdown">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Profile</th>
+                  <th scope="col">Scenario</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">Calls</th>
+                  <th scope="col">Input Tok</th>
+                  <th scope="col">Output Tok</th>
+                  <th scope="col">Avg Latency</th>
+                  <th scope="col">Retries</th>
+                  <th scope="col">Cost USD</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => `
+                  <tr>
+                    <td><span class="pill ${r.prof === "optimized" ? "blue" : "neutral"}">${esc(r.prof)}</span></td>
+                    <td><strong>${esc(r.sc)}</strong></td>
+                    <td><code>${esc(r.model)}</code></td>
+                    <td class="num">${r.calls}</td>
+                    <td class="num">${r.input_tokens.toLocaleString()}</td>
+                    <td class="num">${r.output_tokens.toLocaleString()}</td>
+                    <td class="num">${r.avg_latency_ms} ms</td>
+                    <td class="num">${r.retries}</td>
+                    <td class="num">$${r.estimated_cost_usd.toFixed(6)}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
         `;
+      } else {
+        evalCard.hidden = true;
       }
     }
 

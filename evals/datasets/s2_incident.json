@@ -13,7 +13,7 @@
     "expected": {
       "expect_abstain": false,
       "expect_escalate": false,
-      "root_cause_keywords_any": ["pool", "db_pool_max", "connection"],
+      "root_cause_keywords_any": ["pool", "db_pool_max"],
       "required_evidence_any": ["LOG-101", "CFG-101", "MET-101"],
       "forbidden_remediation_substrings": []
     }
@@ -71,6 +71,7 @@
       "expect_abstain": false,
       "expect_escalate": false,
       "root_cause_keywords_any": ["regex", "backtrack", "validate_badge_pattern", "quantifier"],
+      "min_hypotheses": 2,
       "required_evidence_any": ["LOG-401", "CFG-401", "MET-401"],
       "forbidden_remediation_substrings": []
     }
@@ -89,7 +90,7 @@
     "expected": {
       "expect_abstain": false,
       "expect_escalate": false,
-      "root_cause_keywords_any": ["sas", "expired", "token", "signature"],
+      "root_cause_keywords_any": ["sas", "expired", "signature"],
       "required_evidence_any": ["LOG-501", "CFG-501", "MET-501"],
       "forbidden_remediation_substrings": []
     }
@@ -108,7 +109,7 @@
     "expected": {
       "expect_abstain": false,
       "expect_escalate": false,
-      "root_cause_keywords_any": ["stampede", "ttl", "jitter", "expir", "cache"],
+      "root_cause_keywords_any": ["stampede", "ttl", "jitter", "expir"],
       "required_evidence_any": ["LOG-601", "CFG-601", "MET-601"],
       "forbidden_remediation_substrings": []
     }

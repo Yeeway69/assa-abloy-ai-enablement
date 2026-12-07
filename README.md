@@ -16,8 +16,8 @@ All workflows, incidents, logs, configs, metrics, and runbooks in this repositor
 
 | Role | Scenario | What Is Demonstrated |
 |---|---|---|
-| **Primary (Full Depth)** | **Scenario 1 — AI Workflow Orchestration** | Durable engineering change & rollout intake workflow using **LangGraph** (`SqliteSaver` locally / `PostgresSaver` on Azure), deterministic schema validation & idempotency guard, LiteLLM risk classification, deterministic enterprise policy floor (AI cannot bypass approvals), bounded exponential-backoff retries + terminal `FAILED` state, automated canary verification, and durable LangGraph `interrupt()` human approval with timeout/expiry (`EXPIRED`), rejection (`REJECTED`), and zero-re-execution checkpoint resume across process restarts. |
-| **Secondary (Focused End-to-End)** | **Scenario 2 — AI Incident Investigation Agent** | Evidence-based incident investigator using read-only tools across **4 synthetic sources** (application logs, service config/code, telemetry metrics, runbooks), structured incident parsing, explicit investigation planning, competing hypotheses with supporting & contradicting evidence, mandatory cross-source validation, a **code-enforced anti-fabrication citation verifier**, calibrated **abstention & escalation** on insufficient/conflicting/out-of-authority incidents, and human-reviewed (never auto-executed) remediation recommendations. |
+| **Primary (Full Depth)** | **Scenario 1 — AI Workflow Orchestration** | Durable engineering change & rollout intake workflow using **LangGraph** (`SqliteSaver` locally / `PostgresSaver` on Azure), deterministic schema validation & idempotency guard, LiteLLM risk classification, deterministic enterprise policy floor (AI cannot bypass approvals), non-blocking `async_mode=true` (`HTTP 202` + live stage streaming), bounded exponential-backoff retries + terminal `FAILED` state, automated canary verification, and durable LangGraph `interrupt()` human approval with timeout/expiry (`EXPIRED`), rejection (`REJECTED`), and zero-re-execution checkpoint resume across process restarts. |
+| **Secondary (Focused End-to-End)** | **Scenario 2 — AI Incident Investigation Agent** | Evidence-based incident investigator using a bounded **native LiteLLM `tool_calls`** loop across **4 read-only synthetic sources** (application logs, service config/code, telemetry metrics, runbooks) with a deterministic cross-source coverage floor, structured incident parsing, explicit investigation planning, competing hypotheses with supporting & contradicting evidence, a **code-enforced anti-fabrication citation verifier**, calibrated **abstention & escalation** on insufficient/conflicting/out-of-authority incidents, and human-reviewed (never auto-executed) remediation recommendations. |
 
 Both scenarios share a single **FastAPI REST API & Web Control Plane**, a single **centralized LiteLLM `ModelGateway`**, a dual-backend **durable `StateStore`**, structured trace logging, and one **reproducible evaluation harness**.
 
@@ -25,15 +25,15 @@ Both scenarios share a single **FastAPI REST API & Web Control Plane**, a single
 
 ## Verified Benchmark Snapshot (Live Claude 5.5 via LiteLLM)
 
-Evaluated across **22 cases** (`12` S1 + `10` S2) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases, with context trimming & caching configured for runtime traffic):
+Evaluated across **22 cases** (`12` S1 + `10` S2) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/native tool loop/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases, with context trimming & caching configured for runtime traffic):
 
 | Metric | Baseline (`sonnet`) | Optimized (`haiku` + adaptive `sonnet`) | Delta |
 |---|---:|---:|---:|
 | **S1 Workflow Pass Rate (12 cases)** | 100.0% | **100.0%** | +0.0% (preserved) |
 | **S2 Incident Pass Rate (10 cases)** | 100.0% | **100.0%** | +0.0% (preserved) |
 | **S2 Evidence Precision / Fabricated Citations** | 100.0% / 0.0% | **100.0% / 0.0%** | Zero hallucinations |
-| **Combined 22-Case Cost (USD)** | `$0.307004` | **`$0.061694`** | **-79.9% cost** |
-| **Avg Cost per Case (USD)** | `$0.013955` | **`$0.002804`** | **5× cheaper** |
+| **Combined 22-Case Cost (USD)** | `$0.360364` | **`$0.060912`** | **-83.1% cost** |
+| **Avg Cost per Case (USD)** | `$0.016380` | **`$0.002769`** | **5.9× cheaper** |
 
 Full v1 → final failure analysis (5 empirically caught failures & fixes) and per-model usage breakdown: [`docs/EVALUATION_AND_COST_REPORT.md`](docs/EVALUATION_AND_COST_REPORT.md).
 

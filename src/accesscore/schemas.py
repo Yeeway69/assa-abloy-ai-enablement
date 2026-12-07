@@ -166,7 +166,7 @@ class PlannedToolCall(BaseModel):
 class InvestigationPlan(BaseModel):
     steps: list[str] = Field(default_factory=list)
     initial_tools: list[PlannedToolCall] = Field(default_factory=list)
-    validation_tool: PlannedToolCall
+    validation_tool: PlannedToolCall | None = None
 
 
 class ToolAuditEntry(BaseModel):
@@ -176,6 +176,7 @@ class ToolAuditEntry(BaseModel):
     query: str
     hits_count: int
     evidence_ids: list[str] = Field(default_factory=list)
+    invoked_by: Literal["llm_native_tool_call", "deterministic_coverage_floor"] = "llm_native_tool_call"
     timestamp: datetime = Field(default_factory=utc_now)
 
 

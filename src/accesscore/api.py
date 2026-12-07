@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from accesscore import __version__
 from accesscore.agents.incident_investigator import IncidentInvestigationService
@@ -102,9 +102,22 @@ def create_app(
     @app.post("/api/v1/workflows/changes")
     def submit_change(
         req: ChangeRequest,
+        background_tasks: BackgroundTasks,
         profile_override: str | None = Query(default=None, alias="profile"),
-    ) -> dict[str, Any]:
+        async_mode: bool = Query(default=False),
+    ) -> Any:
         try:
+            if async_mode:
+                pending, is_duplicate = s1_service.enqueue_change(req)
+                if is_duplicate:
+                    return JSONResponse(status_code=200, content=pending.model_dump(mode="json"))
+                background_tasks.add_task(
+                    s1_service.execute_enqueued,
+                    pending.run_id,
+                    profile=profile_override,
+                    retry_delay_override=0.45,
+                )
+                return JSONResponse(status_code=202, content=pending.model_dump(mode="json"))
             run = s1_service.submit_change(req, profile=profile_override)
             return run.model_dump(mode="json")
         except SpendCapExceededError as exc:

@@ -91,32 +91,34 @@ Running the live harness exposed **five real engineering failures** that offline
 ### Routing Strategy (`config/models.yaml`)
 - **Baseline (`baseline`):** `anthropic/claude-sonnet-5-5` (`$2.00 / $10.00` per MTok) on every step, 16,000-char context budget, response caching off.
 - **Optimized (`optimized`):**
-  1. **Task-based tier routing:** `anthropic/claude-haiku-5-5` (`$0.10 / $0.50` per MTok — **20× lower token price**) for structured S1 change triage (`change_classify`), S2 incident parsing (`incident_parse`), S2 tool planning (`incident_plan`), and clear corroborated S2 synthesis (`incident_synthesize`).
+  1. **Task-based tier routing:** `anthropic/claude-haiku-5-5` (`$0.10 / $0.50` per MTok — **20× lower token price**) for structured S1 change triage (`change_classify`), S2 incident parsing (`incident_parse`), S2 investigation planning (`incident_plan`), S2 bounded native `tool_calls` execution (`incident_tool_loop`), and clear corroborated S2 synthesis (`incident_synthesize`).
   2. **Adaptive confidence/escalation upgrade:** S2 automatically escalates synthesis to `anthropic/claude-sonnet-5-5` (`incident_synthesize_deep`) **only** when Haiku reports low confidence (`< 0.75`), abstention, or escalation (`3` of `10` cases in the live run: `S2-08`, `S2-09`, `S2-10`).
-  3. **Runtime guardrails (context trimming & caching):** Context trimming (`6,000` chars) and deterministic SHA-256 response caching are enabled in `optimized` to protect production traffic against verbose payloads and repeated queries. *(Attribution note: all 22 evaluation cases are unique and fit within `6,000` chars, so `0` cache hits and `0` truncations occurred during the benchmark — **100% of the measured 79.9% cost reduction on the 22-case eval comes from task-based tier routing and adaptive Sonnet escalation**.)*
+  3. **Runtime guardrails (context trimming & caching):** Context trimming (`6,000` chars) and deterministic SHA-256 response caching are enabled in `optimized` to protect production traffic against verbose payloads and repeated queries. *(Attribution note: all 22 evaluation cases are unique and fit within `6,000` chars, so `0` cache hits and `0` truncations occurred during the benchmark — **100% of the measured 83.1% cost reduction on the 22-case eval comes from task-based tier routing and adaptive Sonnet escalation**.)*
 
-### Final Live Cost Comparison (Same 22 Cases)
+### Final Live Cost Comparison (Same 22 Cases, Exact Measured Telemetry)
 
 | Scope | Profile | LLM Calls | Input Tokens | Output Tokens | Retries | Cache Hits | Avg Latency | Total Cost (USD) | Avg Cost / Case | Savings vs. Baseline |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **S1 Workflow (12 cases)** | `baseline` | 11 | 3,518 | 3,362 | 0 | 0 | 2,955 ms | `$0.040656` | `$0.003388` | — |
-| **S1 Workflow (12 cases)** | `optimized` | 11 | 3,518 | 5,597 | 0 | 0 | 3,117 ms | `$0.003150` | `$0.000262` | **-92.3%** |
-| **S2 Incident (10 cases)** | `baseline` | 30 | 31,899 | 20,255 | 0 | 0 | 5,453 ms | `$0.266348` | `$0.026635` | — |
-| **S2 Incident (10 cases)** | `optimized` | 33 *(30 Haiku + 3 Sonnet)* | 39,248 | 29,637 | 0 | 0 | 4,391 ms | `$0.058544` | `$0.005854` | **-78.0%** |
-| **Combined (22 cases)** | **`baseline`** | **41** | **35,417** | **23,617** | **0** | **0** | — | **`$0.307004`** | **`$0.013955`** | — |
-| **Combined (22 cases)** | **`optimized`** | **44** | **42,766** | **35,234** | **0** | **0** | — | **`$0.061694`** | **`$0.002804`** | **-79.9%** |
+| **S1 Workflow (12 cases)** | `baseline` | 11 | 3,518 | 3,365 | 0 | 0 | 3,081.1 ms | `$0.040686` | `$0.003390` | — |
+| **S1 Workflow (12 cases)** | `optimized` | 11 | 3,518 | 5,236 | 0 | 0 | 2,788.8 ms | `$0.002970` | `$0.000247` | **-92.7%** |
+| **S2 Incident (10 cases)** | `baseline` | 40 | 44,959 | 22,976 | 0 | 0 | 4,273.4 ms | `$0.319678` | `$0.031968` | — |
+| **S2 Incident (10 cases)** | `optimized` | 43 *(40 Haiku + 3 Sonnet)* | 50,855 | 33,141 | 0 | 0 | 3,809.4 ms | `$0.057942` | `$0.005794` | **-81.9%** |
+| **Combined (22 cases)** | **`baseline`** | **51** | **48,477** | **26,341** | **0** | **0** | — | **`$0.360364`** | **`$0.016380`** | — |
+| **Combined (22 cases)** | **`optimized`** | **54** | **54,373** | **38,377** | **0** | **0** | — | **`$0.060912`** | **`$0.002769`** | **-83.1%** |
 
-### Usage Summary by Model (22-Case Live Benchmark)
+### Usage Summary by Model (Exact Measured `by_model` from `evals/results/summary.json`)
 
-| Profile | LiteLLM Model | Tasks Routed | Calls | Retries | Cache Hits | Est. Cost (USD) | Share of Profile Cost |
-|---|---|---|---:|---:|---:|---:|---:|
-| `baseline` | `anthropic/claude-sonnet-5-5` | S1 triage + all S2 stages | 41 | 0 | 0 | `$0.307004` | 100.0% |
-| `optimized` | `anthropic/claude-haiku-5-5` | S1 triage (11) + S2 parse/plan/initial synth (30) | 41 | 0 | 0 | `~$0.0201` *(S1 `$0.00315` + S2 Haiku `~$0.0169`)* | ~32.6% |
-| `optimized` | `anthropic/claude-sonnet-5-5` | Adaptive S2 deep verification (`S2-08`, `S2-09`, `S2-10` only) | 3 | 0 | 0 | `~$0.0416` | ~67.4% |
+| Profile | Scenario | LiteLLM Model | Calls | Input Tokens | Output Tokens | Avg Latency | Retries | Cache Hits | Exact Cost (USD) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `baseline` | S1 | `anthropic/claude-sonnet-5-5` | 11 | 3,518 | 3,365 | 3,081.1 ms | 0 | 0 | `$0.040686` |
+| `baseline` | S2 | `anthropic/claude-sonnet-5-5` | 40 | 44,959 | 22,976 | 4,273.4 ms | 0 | 0 | `$0.319678` |
+| `optimized` | S1 | `anthropic/claude-haiku-5-5` | 11 | 3,518 | 5,236 | 2,788.8 ms | 0 | 0 | `$0.002970` |
+| `optimized` | S2 | `anthropic/claude-haiku-5-5` | 40 | 45,592 | 30,374 | 3,621.0 ms | 0 | 0 | `$0.019748` |
+| `optimized` | S2 | `anthropic/claude-sonnet-5-5` | 3 | 5,263 | 2,767 | 6,322.1 ms | 0 | 0 | `$0.038196` |
 
-*(Live runtime per-model metrics including exact input/output tokens, retries, cache hits, and average latency are also served dynamically at `GET /api/v1/telemetry/summary` and emitted per model in `evals/run_evals.py`.)*
+*(Combined `optimized` share: `anthropic/claude-haiku-5-5` handled 51 of 54 calls for `$0.022718` [37.3% of spend]; `anthropic/claude-sonnet-5-5` handled only the 3 adaptive deep-verification calls on `S2-08`, `S2-09`, and `S2-10` for `$0.038196` [62.7% of spend]. Live runtime per-model metrics are also served dynamically at `GET /api/v1/telemetry/summary`.)*
 
-- **Quality Guardrail Confirmation:** The optimized configuration cuts total evaluation cost by **79.9%** (and S2 average call latency by **19.5%**) while maintaining **100.0% pass rate** on both S1 (`12/12`) and S2 (`10/10`), comfortably above the **85.0%** quality pass threshold and with **0%** unsupported/fabricated citations.
+- **Quality Guardrail Confirmation:** The optimized configuration cuts total evaluation cost by **83.1%** (and S2 average call latency by **10.9%**) while maintaining **100.0% pass rate** on both S1 (`12/12`) and S2 (`10/10`), comfortably above the **85.0%** quality pass threshold and with **0%** unsupported/fabricated citations.
 
 ---
 
