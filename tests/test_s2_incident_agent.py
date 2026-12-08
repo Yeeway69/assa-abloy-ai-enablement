@@ -363,3 +363,104 @@ def test_s2_escalates_on_out_of_authority_hsm_incident(tmp_path: Path) -> None:
     assert any("haiku" in m for m in models_used)
     assert any("sonnet" in m for m in models_used)
     svc.close()
+
+
+def test_s2_passes_plan_tools_and_keeps_coverage_floor_minimal(tmp_path: Path) -> None:
+    """Verify planned initial/validation tools reach the tool loop prompt, Turn-2+ validation
+    sets validation_performed=True, and the deterministic coverage floor does not brute-force
+    unrequested sources once >=2 sources are validated.
+    """
+    transport = SequenceFakeTransport(
+        {
+            "incident_parse": {
+                "summary": "door-controller-gateway 504 timeouts after v2.14.0.",
+                "affected_service": "door-controller-gateway",
+                "error_indicators": ["504", "timeout", "v2.14.0"],
+                "severity": "sev1",
+            },
+            "incident_plan": {
+                "steps": ["Check logs", "Validate with metrics"],
+                "initial_tools": [
+                    {
+                        "tool": "query_application_logs",
+                        "service": "door-controller-gateway",
+                        "query": "504 timeout pool",
+                    }
+                ],
+                "validation_tool": {
+                    "tool": "query_telemetry_metrics",
+                    "service": "door-controller-gateway",
+                    "query": "pool latency",
+                },
+            },
+            "incident_synthesize": {
+                "hypotheses": [
+                    {
+                        "hypothesis_id": "H1",
+                        "description": "DB pool max lowered to 20 caused connection exhaustion.",
+                        "supporting_evidence_ids": ["LOG-101", "MET-101"],
+                        "contradicting_evidence_ids": [],
+                        "status": "supported",
+                    }
+                ],
+                "probable_root_cause": "DB_POOL_MAX lowered to 20 saturated the connection pool.",
+                "inferred_conclusions": ["LOG-101 and MET-101 corroborate pool exhaustion."],
+                "confidence": 0.91,
+                "unresolved_questions": [],
+                "abstain": False,
+                "escalate": False,
+                "escalation_reason": None,
+                "recommended_actions": [
+                    {
+                        "action": "Rollback DB_POOL_MAX to 80 with engineer review",
+                        "impact": "high",
+                        "requires_engineer_review": True,
+                    }
+                ],
+            },
+        },
+        tool_turns=[
+            [
+                {
+                    "name": "query_application_logs",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "504 timeout pool",
+                    },
+                }
+            ],
+            [
+                {
+                    "name": "query_telemetry_metrics",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "pool latency",
+                    },
+                }
+            ],
+        ],
+    )
+    svc = _make_s2_service(tmp_path, transport, profile="optimized")
+    report = svc.investigate(
+        IncidentRequest(
+            incident_id="INC-2026-001",
+            title="Door unlock 504 timeouts after v2.14.0",
+            service="door-controller-gateway",
+            severity="sev1",
+            description="18% HTTP 504 timeouts after v2.14.0 deploy.",
+        )
+    )
+
+    tool_loop_calls = [c for c in transport.calls if "tools" in c]
+    first_tool_user_msg = tool_loop_calls[0]["messages"][1]["content"]
+    assert "Planned Initial Tools (Turn 1): query_application_logs" in first_tool_user_msg
+    assert "Planned Validation Tool (Turn 2" in first_tool_user_msg
+    assert "query_telemetry_metrics" in first_tool_user_msg
+
+    assert report.validation_performed is True
+    # Only the 2 LLM-chosen sources were consulted; coverage floor did NOT force config_code/runbooks
+    assert report.sources_inspected == ["logs", "metrics"]
+    assert all(t.invoked_by == "llm_native_tool_call" for t in report.tool_audit_trail)
+    assert report.tool_audit_trail[0].phase == "initial_collection"
+    assert report.tool_audit_trail[1].phase == "cross_source_validation"
+    svc.close()

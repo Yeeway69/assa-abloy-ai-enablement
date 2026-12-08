@@ -73,7 +73,7 @@ flowchart TD
     ROLL -->|"Canary Healthy"| VER{"Deterministic\nCanary Verification\n(Latency SLO, Error Rate)"}
     VER -->|"Check Failed"| FAIL
     VER -->|"Low/Med Auto-Eligible"| FIN["Finalize Promotion\nTerminal: COMPLETED"]
-    VER -->|"Approval Required"| INT["LangGraph interrupt()\nPersisted Checkpoint\nStatus: AWAITING_APPROVAL\n(Survives Container Restart)"]
+    VER -->|"Approval Required"| INT["LangGraph interrupt()\nPersisted Checkpoint\nStatus: AWAITING_APPROVAL\n(Auto-expires on read/sweep\nif unanswered past timeout)"]
     INT -->|"POST /decision\nCommand(resume=...)"| EXP{"Deterministic\nTimeout Check\nnow > expires_at?"}
     EXP -->|"Expired"| EXPR["Terminal: EXPIRED"]
     EXP -->|"Reviewer Rejected"| REJ["Terminal: REJECTED"]
@@ -81,7 +81,7 @@ flowchart TD
 ```
 
 **Why this separation matters:**
-- **Probabilistic AI adds value** by summarizing arbitrary free-text change descriptions, estimating blast radius, and surfacing breaking changes on non-tier-0 services (e.g., `S1-12` breaking webhook contract).
+- **Probabilistic AI adds value** by summarizing arbitrary free-text change descriptions, estimating blast radius, and separating benign non-tier-0 production changes (`S1-13`) from subtle breaking, data-loss, or security regressions (`S1-12`, `S1-14`, `S1-15`) that do not trip static tier-0 rules.
 - **Deterministic code owns safety and reliability:** idempotency, tier-0 production approval floors, prohibited-operation blocks, bounded retries, canary SLO checks, approval expiry timestamps, and checkpoint durability.
 
 ---
@@ -91,12 +91,12 @@ flowchart TD
 ```mermaid
 flowchart TD
     INC["POST /api/v1/incidents/investigate\n(IncidentRequest)"] --> PARSE["Node 1: Incident Parse\n(LiteLLM task: incident_parse)\nHaiku in optimized"]
-    PARSE --> PLAN["Node 2: Investigation Plan\n(LiteLLM task: incident_plan)\nOutlines hypotheses & initial sources"]
-    PLAN --> LOOP["Node 3: Bounded Native Tool-Calling Loop\n(LiteLLM task: incident_tool_loop, tools=[...])\nMax 4 turns: model invokes read-only Logs / Config / Metrics / Runbooks\n+ deterministic cross-source coverage floor (validation_performed=true)"]
+    PARSE --> PLAN["Node 2: Investigation Plan\n(LiteLLM task: incident_plan)\nOutputs steps, initial_tools & validation_tool"]
+    PLAN --> LOOP["Node 3: Bounded Multi-Turn Native Tool Loop\n(LiteLLM task: incident_tool_loop, tools=[...])\nTurn 1 initial tools -> observe -> Turn 2+ validation\n+ minimal >=2-source deterministic safety floor"]
     LOOP --> SYNTH["Node 4: Competing Hypotheses & Synthesis\n(LiteLLM: incident_synthesize)\nHaiku in optimized + adaptive Sonnet escalation\nif conf < 0.75 / abstain / escalate; Sonnet in baseline"]
     SYNTH --> GUARD{"Node 5: Deterministic\nAnti-Fabrication & Authority Gate"}
-    GUARD -->|"Strip fabricated IDs;\n<2 corroborated sources OR\nconflicting on-prem telemetry"| ABST["Status: ESCALATED\nabstained=true\nprobable_root_cause=null"]
-    GUARD -->|"Privileged boundary\n(HSM / dual custody)"| ESC["Status: ESCALATED\nescalated=true\nHuman Ceremony Required"]
+    GUARD -->|"Strip fabricated IDs;\n<2 corroborated sources OR\nmodel abstains on conflict"| ABST["Status: ESCALATED\nabstained=true\nprobable_root_cause=null"]
+    GUARD -->|"Privileged boundary\n(HSM / dual custody /\nphysical safety override)"| ESC["Status: ESCALATED\nescalated=true\nHuman Ceremony Required"]
     GUARD -->|"Corroborated across >=2 sources\n& within authority"| DONE["Status: COMPLETED\nRoot Cause + Evidence Split\nHigh-Impact Actions: Review Required,\nauto_executed=false"]
 ```
 

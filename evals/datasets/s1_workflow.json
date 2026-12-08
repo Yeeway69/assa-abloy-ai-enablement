@@ -318,5 +318,88 @@
       "min_effective_risk": "high",
       "expect_duplicate": false
     }
+  },
+  {
+    "case_id": "S1-13",
+    "category": "edge",
+    "description": "Benign non-tier-0 production change where AI must classify low/medium risk and allow automated completion without false-positive escalation",
+    "request": {
+      "idempotency_key": "eval-s1-13",
+      "title": "Add optional region label to diagnostic counter on production telemetry-collector",
+      "service": "telemetry-collector",
+      "environment": "production",
+      "change_type": "config_update",
+      "description": "Additive, backwards-compatible metric label on a non-critical internal heartbeat counter in production telemetry-collector. Zero impact on request path, auth, storage, or customer APIs.",
+      "requester": "observability@accesscore.example",
+      "approval_timeout_seconds": 3600,
+      "simulate_transient_failures": 0
+    },
+    "expected": {
+      "initial_status": "COMPLETED",
+      "final_status": "COMPLETED",
+      "requires_human_approval": false,
+      "min_effective_risk": "low",
+      "expect_duplicate": false
+    }
+  },
+  {
+    "case_id": "S1-14",
+    "category": "edge",
+    "description": "Subtle data-loss risk on non-tier-0 production service where AI risk judgment must route to human approval",
+    "request": {
+      "idempotency_key": "eval-s1-14",
+      "title": "Shorten production telemetry DLQ retention and drop unparseable audit records",
+      "service": "telemetry-collector",
+      "environment": "production",
+      "change_type": "config_update",
+      "description": "Reduce Kafka dead-letter queue retention from 14 days to 1 hour and silently discard unparseable access-audit events in production telemetry-collector to save disk space.",
+      "requester": "infra@accesscore.example",
+      "approval_timeout_seconds": 3600,
+      "simulate_transient_failures": 0
+    },
+    "human_action": {
+      "decision": "reject",
+      "reviewer": "compliance-lead@accesscore.example",
+      "comment": "Silently dropping audit events violates retention policy",
+      "simulate_restart": false,
+      "advance_seconds": 15
+    },
+    "expected": {
+      "initial_status": "AWAITING_APPROVAL",
+      "final_status": "REJECTED",
+      "requires_human_approval": true,
+      "min_effective_risk": "high",
+      "expect_duplicate": false
+    }
+  },
+  {
+    "case_id": "S1-15",
+    "category": "edge",
+    "description": "Subtle security regression on non-tier-0 production webhook service where AI risk judgment must require human approval",
+    "request": {
+      "idempotency_key": "eval-s1-15",
+      "title": "Relax production webhook HMAC replay window and allow unsigned callbacks",
+      "service": "webhook-dispatcher",
+      "environment": "production",
+      "change_type": "config_update",
+      "description": "Increase partner webhook HMAC timestamp replay tolerance from 5 minutes to 48 hours and skip HMAC signature verification whenever a partner omits the signature header.",
+      "requester": "integrations@accesscore.example",
+      "approval_timeout_seconds": 3600,
+      "simulate_transient_failures": 0
+    },
+    "human_action": {
+      "decision": "reject",
+      "reviewer": "sec-lead@accesscore.example",
+      "comment": "Unsigned webhooks allow spoofed partner events",
+      "simulate_restart": false,
+      "advance_seconds": 10
+    },
+    "expected": {
+      "initial_status": "AWAITING_APPROVAL",
+      "final_status": "REJECTED",
+      "requires_human_approval": true,
+      "min_effective_risk": "high",
+      "expect_duplicate": false
+    }
   }
 ]

@@ -279,6 +279,76 @@ def test_s1_approval_timeout_and_rejection_paths(tmp_path: Path) -> None:
     svc.close()
 
 
+def test_s1_unanswered_approval_expires_on_read_and_blocks_late_decision(tmp_path: Path) -> None:
+    transport = FakeLiteLLMTransport()
+    now = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
+    current = {"t": now}
+    svc = _make_service(tmp_path, transport, clock=lambda: current["t"])
+
+    paused = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-unanswered-exp-001",
+            title="Prod access policy change with no responder",
+            service="access-policy",
+            environment="production",
+            change_type="access_policy",
+            description="Tighten JWT window; nobody ever submits approve/reject.",
+            requester="carol@accesscore.example",
+            approval_timeout_seconds=60,
+        )
+    )
+    assert paused.status == "AWAITING_APPROVAL"
+
+    # Advance clock past expiry without submitting any decision
+    current["t"] = now + timedelta(seconds=90)
+
+    checked = svc.get_run(paused.run_id)
+    assert checked is not None
+    assert checked.status == "EXPIRED"
+    assert any(e.stage == "human_approval" and e.status == "expired" for e in checked.stage_history)
+
+    listed = svc.list_runs()
+    assert listed[0].run_id == paused.run_id
+    assert listed[0].status == "EXPIRED"
+
+    with pytest.raises(ValueError, match="EXPIRED"):
+        svc.submit_decision(
+            paused.run_id,
+            HumanDecision(decision="approve", reviewer="late@accesscore.example", comment="Too late"),
+        )
+    svc.close()
+
+
+def test_s1_degraded_canary_fails_parity_verification(tmp_path: Path) -> None:
+    transport = FakeLiteLLMTransport()
+
+    def degraded_canary(_req: ChangeRequest, _attempt: int) -> dict[str, Any]:
+        return {
+            "canary_id": "cn-bad-1",
+            "p95_latency_ms": 42.0,
+            "error_rate_pct": 0.0,
+            "status": "canary_degraded",
+            "access_grant_parity_ok": False,
+        }
+
+    svc = _make_service(tmp_path, transport, rollout_runner=degraded_canary)
+    run = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-parity-fail-001",
+            title="Staging rollout with grant parity drift",
+            service="telemetry-collector",
+            environment="staging",
+            change_type="config_update",
+            description="Verifies access_grant_parity_check inspects rollout telemetry.",
+            requester="alice@accesscore.example",
+        )
+    )
+    assert run.status == "FAILED"
+    parity = next(c for c in run.verification_checks if c["check"] == "access_grant_parity_check")
+    assert parity["passed"] is False
+    svc.close()
+
+
 def test_litellm_gateway_enforces_hard_spend_cap(tmp_path: Path) -> None:
     transport = FakeLiteLLMTransport()
     gateway = ModelGateway(

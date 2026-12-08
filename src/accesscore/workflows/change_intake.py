@@ -170,6 +170,11 @@ def _run_automated_verification(
     """Deterministic post-canary verification checks."""
     p95 = float(rollout_output.get("p95_latency_ms", 40.0))
     err_rate = float(rollout_output.get("error_rate_pct", 0.0))
+    canary_status = str(rollout_output.get("status", "canary_healthy"))
+    parity_ok = (
+        bool(rollout_output.get("access_grant_parity_ok", True))
+        and canary_status == "canary_healthy"
+    )
     return [
         {
             "check": "latency_slo_under_150ms",
@@ -183,8 +188,8 @@ def _run_automated_verification(
         },
         {
             "check": "access_grant_parity_check",
-            "passed": True,
-            "observed": f"{req.service}@{req.environment} healthy",
+            "passed": parity_ok,
+            "observed": f"{req.service}@{req.environment} {canary_status}",
         },
     ]
 
@@ -679,11 +684,55 @@ class ChangeWorkflowService:
         self.store.save_workflow_run(run)
         return run
 
+    def expire_if_overdue(self, run: WorkflowRun) -> WorkflowRun:
+        """Deterministically transition unanswered overdue AWAITING_APPROVAL runs to EXPIRED."""
+        if (
+            run.status == "AWAITING_APPROVAL"
+            and run.approval_expires_at is not None
+            and self._now() > run.approval_expires_at
+        ):
+            now = self._now()
+            expired_history = list(run.stage_history) + [
+                StageEvent(
+                    stage="human_approval",
+                    status="expired",
+                    detail=(
+                        f"Approval window expired at {run.approval_expires_at.isoformat()} "
+                        "without human decision"
+                    ),
+                    timestamp=now,
+                )
+            ]
+            expired = run.model_copy(
+                update={
+                    "status": "EXPIRED",
+                    "error_message": "Human approval window expired before decision",
+                    "stage_history": expired_history,
+                    "updated_at": now,
+                }
+            )
+            self.store.save_workflow_run(expired)
+            return expired
+        return run
+
+    def sweep_expired_approvals(self, limit: int = 200) -> list[WorkflowRun]:
+        """Reconcile all overdue AWAITING_APPROVAL runs and return those newly expired."""
+        newly_expired: list[WorkflowRun] = []
+        for run in self.store.list_workflow_runs(limit=limit):
+            if run.status == "AWAITING_APPROVAL":
+                updated = self.expire_if_overdue(run)
+                if updated.status == "EXPIRED":
+                    newly_expired.append(updated)
+        return newly_expired
+
     def get_run(self, run_id: str) -> WorkflowRun | None:
-        return self.store.get_workflow_run(run_id)
+        run = self.store.get_workflow_run(run_id)
+        if run is None:
+            return None
+        return self.expire_if_overdue(run)
 
     def list_runs(self, limit: int = 50) -> list[WorkflowRun]:
-        return self.store.list_workflow_runs(limit=limit)
+        return [self.expire_if_overdue(r) for r in self.store.list_workflow_runs(limit=limit)]
 
     def close(self) -> None:
         if self._owns_store:

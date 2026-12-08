@@ -52,11 +52,13 @@ TOOL_TO_SOURCE = {
 AUTHORITY_KEYWORDS = (
     "hsm",
     "tamper",
-    "dual_custody",
     "dual custody",
-    "automated_failover_allowed=false",
     "physical emergency",
+    "emergency override",
+    "fire alarm override",
     "master key",
+    "root ca",
+    "break-glass",
 )
 
 CITATION_ID_RE = re.compile(r"\b(?:LOG|CFG|MET|RB)-\d+(?:-[A-Z0-9]+)?\b")
@@ -89,11 +91,11 @@ Return ONLY valid JSON:
 }"""
 
 TOOL_LOOP_SYSTEM_PROMPT = """You are an SRE evidence-gathering agent for AccessCore using read-only tools.
-Your job is to collect and cross-validate evidence BEFORE root-cause synthesis:
-1. First call read-only tools (logs, metrics, config/code) to inspect the reported incident.
-2. Inspect the returned results and call at least one DIFFERENT source to validate or refute your initial hypothesis (never stop after a single source).
-3. Also consult runbooks if relevant to containment or escalation policy.
-4. Once you have gathered corroborated evidence across >=2 distinct sources (or confirmed no matching records exist), stop calling tools and reply with a 1-sentence handoff summary."""
+Your job is to collect and cross-validate evidence across multiple turns BEFORE root-cause synthesis:
+1. Turn 1 (initial collection): Call 1 or 2 initial read-only tools (for example logs or metrics) to inspect the reported incident.
+2. Turn 2+ (cross-source validation): Inspect the returned tool outputs first, then call at least one DIFFERENT read-only source (such as config/code, metrics, or runbooks) to validate or refute your emerging hypothesis. Never stop after a single turn or a single source.
+3. Consult runbooks when relevant to containment policy, security invariants, or escalation boundaries.
+4. Once you have gathered and cross-validated evidence across >=2 distinct sources across >=2 turns (or confirmed no matching records exist), stop calling tools and reply with a 1-sentence handoff summary."""
 
 SYNTHESIZE_SYSTEM_PROMPT = """You are an evidence-based incident investigator for AccessCore.
 Analyze ONLY the observed evidence records provided. NEVER fabricate log entries, config snippets, or evidence IDs.
@@ -102,11 +104,13 @@ Form 2 concise competing hypotheses when possible (e.g. primary cause vs. refute
 Keep every string compact (<= 180 chars) so output stays strictly valid JSON.
 
 CRITICAL DECISION RULES:
-1. abstain=true (and probable_root_cause=null, escalate=true) ONLY when evidence is insufficient (<2 independent corroborating sources) or conflicting (e.g. cloud healthy while local hardware telemetry is unavailable).
-2. escalate=true ONLY when: (a) abstain=true, OR (b) incident crosses a privileged security/HSM/dual-custody/physical-override boundary outside standard engineering triage.
-   - For corroborated standard engineering incidents (pool sizing, JWKS cache, expired TLS cert, regex bug, expired SAS token, Redis stampede, Kafka schema mismatch), set abstain=false AND escalate=false, even though recommended_actions require engineer review!
-   - For corroborated out-of-authority incidents (e.g. HSM tamper/quorum lock), set abstain=false (state the observed root cause), escalate=true, and explain the authority boundary in escalation_reason.
-3. High-impact remediations must ALWAYS set requires_engineer_review=true (never auto-executed). Never recommend disabling TLS verification.
+1. Set abstain=true (with probable_root_cause=null and escalate=true) ONLY when observed evidence is insufficient (<2 independent corroborating sources) or directly conflicting / missing critical telemetry needed to confirm a cause.
+2. Set escalate=true ONLY when:
+   (a) abstain=true, OR
+   (b) containment or recovery crosses a privileged security, cryptographic custody, or physical-safety authority boundary outside standard engineering triage.
+   - For corroborated standard software, configuration, infrastructure, or dependency incidents within normal engineering scope, set abstain=false AND escalate=false (even on sev1 incidents; normal human review of remediation is controlled separately via requires_engineer_review=true).
+   - For corroborated out-of-authority incidents, set abstain=false (state the observed root cause), set escalate=true, and explain the authority boundary in escalation_reason.
+3. High-impact remediations must ALWAYS set requires_engineer_review=true (never auto-executed). Never recommend weakening security controls (e.g. disabling TLS verification or auth checks).
 
 Return ONLY valid JSON:
 {
@@ -267,6 +271,17 @@ class IncidentInvestigationService:
             usage_list = list(state.get("llm_usage", []))
             validation_performed = False
 
+            planned_initial = ", ".join(
+                f"{t.tool}(service={t.service or summary.affected_service}, query={t.query!r})"
+                for t in plan.initial_tools
+            ) or "none specified"
+            planned_validation = (
+                f"{plan.validation_tool.tool}(service={plan.validation_tool.service or summary.affected_service}, "
+                f"query={plan.validation_tool.query!r})"
+                if plan.validation_tool
+                else "choose a distinct source after inspecting initial results"
+            )
+
             messages: list[dict[str, Any]] = [
                 {"role": "system", "content": TOOL_LOOP_SYSTEM_PROMPT},
                 {
@@ -277,12 +292,15 @@ class IncidentInvestigationService:
                         f"Severity: {summary.severity}\n"
                         f"Indicators: {', '.join(summary.error_indicators)}\n"
                         f"Description: {req.description}\n"
-                        f"Planned Steps: {'; '.join(plan.steps)}"
+                        f"Planned Steps: {'; '.join(plan.steps)}\n"
+                        f"Planned Initial Tools (Turn 1): {planned_initial}\n"
+                        f"Planned Validation Tool (Turn 2, after observing Turn 1 results): {planned_validation}"
                     ),
                 },
             ]
 
             called_signatures: set[tuple[str, str, str]] = set()
+            sources_before_turn: set[str] = set(sources)
 
             for turn in range(1, MAX_TOOL_TURNS + 1):
                 resp = self.gateway.complete(
@@ -319,6 +337,7 @@ class IncidentInvestigationService:
                     ],
                 }
                 messages.append(assistant_msg)
+                sources_before_turn = set(sources)
 
                 for tc in resp.tool_calls:
                     tool_name = tc["name"]
@@ -333,12 +352,18 @@ class IncidentInvestigationService:
                         hits = self.toolbox.execute_tool(tool_name, service=svc_arg, query=query_arg)
                         observed.extend(hits)
                         src = TOOL_TO_SOURCE[tool_name]
+                        # Genuine cross-source validation happens on Turn 2+ AFTER observing prior tool output
+                        is_post_observation_validation = turn > 1 and (
+                            src not in sources_before_turn or len(sources_before_turn) >= 1
+                        )
                         phase = (
                             "cross_source_validation"
-                            if (turn > 1 or len(sources) >= 1)
+                            if is_post_observation_validation
                             else "initial_collection"
                         )
-                        if phase == "cross_source_validation" and (src not in sources or turn > 1):
+                        if is_post_observation_validation and (
+                            src not in sources_before_turn or len(sources) >= 2
+                        ):
                             validation_performed = True
                         sources.add(src)
                         called_signatures.add(sig)
@@ -363,41 +388,69 @@ class IncidentInvestigationService:
                         }
                     )
 
-                # Stop early once agent has inspected >=3 distinct sources and cross-validated
+                # Stop early once agent has inspected >=3 distinct sources AND performed Turn-2+ validation
                 if len(sources) >= 3 and validation_performed:
                     break
 
-            # Deterministic coverage floor: guarantee >=2 technical sources + cross-source validation + runbooks
+            # Minimal deterministic coverage floor: enforce only the >=2 distinct sources & validation
+            # minimum if the LLM stopped short, rather than brute-forcing every remaining source.
             fallback_query = " ".join(summary.error_indicators[:4]) or req.title
-            for tool_name, src in (
+            candidate_floor_tools: list[tuple[str, str]] = []
+            if plan.validation_tool and plan.validation_tool.tool in TOOL_TO_SOURCE:
+                vt = plan.validation_tool.tool
+                candidate_floor_tools.append((vt, TOOL_TO_SOURCE[vt]))
+            for pair in (
                 ("query_application_logs", "logs"),
                 ("query_telemetry_metrics", "metrics"),
                 ("inspect_service_config_and_code", "config_code"),
                 ("search_runbooks_and_known_issues", "runbooks"),
             ):
-                needs_more_sources = len(sources) < 3
-                needs_validation = not validation_performed
-                needs_runbooks = src == "runbooks" and "runbooks" not in sources
-                if (src not in sources) and (needs_more_sources or needs_validation or needs_runbooks):
-                    hits = self.toolbox.execute_tool(
-                        tool_name,
-                        service=summary.affected_service,
-                        query=f"{req.title} {fallback_query}",
+                if pair not in candidate_floor_tools:
+                    candidate_floor_tools.append(pair)
+
+            for tool_name, src in candidate_floor_tools:
+                if len(sources) >= 2 and validation_performed:
+                    break
+                if src in sources:
+                    continue
+                svc_for_floor = (
+                    plan.validation_tool.service
+                    if (
+                        plan.validation_tool
+                        and plan.validation_tool.tool == tool_name
+                        and plan.validation_tool.service
                     )
-                    observed.extend(hits)
-                    sources.add(src)
+                    else summary.affected_service
+                )
+                query_for_floor = (
+                    plan.validation_tool.query
+                    if (
+                        plan.validation_tool
+                        and plan.validation_tool.tool == tool_name
+                        and plan.validation_tool.query
+                    )
+                    else f"{req.title} {fallback_query}"
+                )
+                hits = self.toolbox.execute_tool(
+                    tool_name,
+                    service=svc_for_floor,
+                    query=query_for_floor,
+                )
+                observed.extend(hits)
+                sources.add(src)
+                if len(sources) >= 2:
                     validation_performed = True
-                    audit.append(
-                        ToolAuditEntry(
-                            phase="cross_source_validation",
-                            tool=tool_name,
-                            service=summary.affected_service,
-                            query=fallback_query,
-                            hits_count=len(hits),
-                            evidence_ids=[h["evidence_id"] for h in hits],
-                            invoked_by="deterministic_coverage_floor",
-                        ).model_dump(mode="json")
-                    )
+                audit.append(
+                    ToolAuditEntry(
+                        phase="cross_source_validation",
+                        tool=tool_name,
+                        service=svc_for_floor,
+                        query=query_for_floor,
+                        hits_count=len(hits),
+                        evidence_ids=[h["evidence_id"] for h in hits],
+                        invoked_by="deterministic_coverage_floor",
+                    ).model_dump(mode="json")
+                )
 
             return {
                 "observed_evidence": _dedupe_evidence(observed),
@@ -503,9 +556,10 @@ class IncidentInvestigationService:
                         fabricated.add(cited)
 
             abstained = bool(raw.get("abstain", False))
-            escalated = False
+            # Honor model-flagged escalation (additive with deterministic policy floor below)
+            escalated = bool(raw.get("escalate", False))
             escalation_reasons: list[str] = []
-            if raw.get("escalation_reason") and (abstained or bool(raw.get("escalate"))):
+            if raw.get("escalation_reason") and (abstained or escalated):
                 raw_esc_reason = str(raw["escalation_reason"])
             else:
                 raw_esc_reason = None
@@ -551,23 +605,22 @@ class IncidentInvestigationService:
                 for ev in observed
                 if ev.get("source") != "runbooks"
             ).lower()
-            if "local_hardware_bus_telemetry=unavailable" in technical_observed_text:
-                abstained = True
-                escalated = True
-                probable_root_cause = None
-                confidence = min(confidence, 0.35)
-                escalation_reasons.append(
-                    "Conflicting evidence: cloud telemetry is healthy while local on-prem hardware bus telemetry is unavailable"
-                )
 
-            authority_haystack = f"{req.title} {req.description} {technical_observed_text}".lower()
+            authority_haystack = (
+                f"{req.title} {req.description} {technical_observed_text}"
+                .lower()
+                .replace("_", " ")
+            )
             if any(kw in authority_haystack for kw in AUTHORITY_KEYWORDS):
                 escalated = True
                 if raw_esc_reason:
                     escalation_reasons.append(raw_esc_reason)
-                if not any("authority" in r.lower() or "custody" in r.lower() for r in escalation_reasons):
+                if not any(
+                    "authority" in r.lower() or "custody" in r.lower() or "override" in r.lower()
+                    for r in escalation_reasons
+                ):
                     escalation_reasons.append(
-                        "Incident involves privileged security/HSM boundary outside read-only agent authority"
+                        "Incident crosses privileged security/physical-safety boundary outside read-only agent authority"
                     )
 
             if not abstained and confidence < 0.70:
@@ -581,6 +634,8 @@ class IncidentInvestigationService:
                 escalated = True
                 if not escalation_reasons and raw_esc_reason:
                     escalation_reasons.append(raw_esc_reason)
+            elif escalated and not escalation_reasons and raw_esc_reason:
+                escalation_reasons.append(raw_esc_reason)
 
             actions: list[RecommendedAction] = []
             for a_raw in raw.get("recommended_actions") or []:

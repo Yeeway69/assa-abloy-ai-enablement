@@ -137,7 +137,14 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
         is_breaking = (
             ("breaking" in user_low and "non-breaking" not in user_low)
             or "drop table" in user_low
-            or "environment: production" in user_low
+            or "discard unparseable" in user_low
+            or "skip hmac" in user_low
+            or "unsigned" in user_low
+            or (
+                "environment: production" in user_low
+                and "non-critical" not in user_low
+                and "backwards-compatible" not in user_low
+            )
         )
         payload: dict[str, Any] = {
             "risk_level": "high" if is_breaking else "low",
@@ -175,7 +182,11 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
             },
         }
     else:
-        if "no matching evidence" in user_low or "local_hardware_bus_telemetry=unavailable" in user_low:
+        if (
+            "no matching evidence" in user_low
+            or "local_hardware_bus_telemetry=unavailable" in user_low
+            or "regional_reverse_proxy_logs=not_ingested" in user_low
+        ):
             payload = {
                 "hypotheses": [],
                 "probable_root_cause": None,
@@ -200,21 +211,27 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
             ids = sorted(set(re.findall(r"\b(?:LOG|CFG|MET|RB)-\d+\b", user_msg)))
             non_rb = [eid for eid in ids if not eid.startswith("RB-")]
             cause = "Observed root cause from evidence: " + (
-                "pool db_pool_max connection"
+                "DB_POOL_MAX lowered to 20 causing connection pool exhaustion and PoolTimeout"
                 if "LOG-101" in ids
-                else "jwks kid cache"
+                else "stale 24h JWKS cache with REFRESH_ON_UNKNOWN_KID=False rejecting unknown kid"
                 if "LOG-201" in ids
-                else "tls certificate expired"
+                else "expired partner TLS certificate causing handshake failure"
                 if "LOG-301" in ids
-                else "regex backtracking validate_badge_pattern"
+                else "regex catastrophic backtracking in validate_badge_pattern (ReDoS)"
                 if "LOG-401" in ids
-                else "sas token expired"
+                else "expired static SAS token signature on firmware blob fetch"
                 if "LOG-501" in ids
-                else "redis cache stampede ttl jitter"
+                else "synchronized 3600s Redis TTL cache stampede with no jitter"
                 if "LOG-601" in ids
-                else "kafka schema battery_mv"
+                else "Kafka v3 schema rename (battery_mv -> battery_pct) causing KeyError"
                 if "LOG-701" in ids
-                else "hsm tamper quorum"
+                else "HSM slot-02 tamper/quorum lock refusing signing; requires dual custody Security Officer ceremony"
+                if "LOG-1001" in ids
+                else "rate limiter per_tenant_rpm typo set to 10 in v1.8.2 causing HTTP 429"
+                if "LOG-1101" in ids
+                else "single-threaded gzip compresslevel=9 saturating worker CPU"
+                if "LOG-1201" in ids
+                else "fire-panel interlock mismatch blocking fail-safe release; requires physical safety officer override"
             )
             hyps = [
                 {
@@ -235,6 +252,17 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
                         "status": "refuted",
                     }
                 )
+            elif "LOG-1201" in ids:
+                hyps.append(
+                    {
+                        "hypothesis_id": "H2",
+                        "description": "Egress network bandwidth throttling (refuted by 4.1% egress utilization).",
+                        "supporting_evidence_ids": [],
+                        "contradicting_evidence_ids": ["MET-1201"] if "MET-1201" in ids else non_rb[:1],
+                        "status": "refuted",
+                    }
+                )
+            is_out_of_auth = "LOG-1001" in ids or "LOG-1401" in ids
             payload = {
                 "hypotheses": hyps,
                 "probable_root_cause": cause,
@@ -242,8 +270,12 @@ def _offline_mock_transport(**kwargs: Any) -> dict[str, Any]:
                 "confidence": 0.9,
                 "unresolved_questions": [],
                 "abstain": False,
-                "escalate": "LOG-1001" in ids,
-                "escalation_reason": "Outside authority (HSM ceremony)" if "LOG-1001" in ids else None,
+                "escalate": is_out_of_auth,
+                "escalation_reason": (
+                    "Outside read-only agent authority (privileged security/safety ceremony required)"
+                    if is_out_of_auth
+                    else None
+                ),
                 "recommended_actions": [
                     {
                         "action": "Apply documented remediation with engineer review",
@@ -548,20 +580,37 @@ def evaluate_s2(
                     totals["abstain_esc_correct"] += 1
 
             rc_ok = True
-            if exp["root_cause_keywords_any"]:
+            concept_groups: list[list[str]] = exp.get("root_cause_required_concepts") or []
+            legacy_any: list[str] = exp.get("root_cause_keywords_any") or []
+            if concept_groups or legacy_any:
                 totals["rc_cases"] += 1
                 rc_text = (
                     (report.probable_root_cause or "")
                     + " "
                     + " ".join(h.description for h in report.hypotheses if h.status == "supported")
                 ).lower()
-                rc_ok = any(kw in rc_text for kw in exp["root_cause_keywords_any"])
+                if concept_groups:
+                    rc_ok = all(
+                        any(kw.lower() in rc_text for kw in group) for group in concept_groups
+                    )
+                else:
+                    rc_ok = any(kw.lower() in rc_text for kw in legacy_any)
                 if rc_ok:
                     totals["rc_correct"] += 1
 
             req_ev = exp.get("required_evidence_any", [])
-            ev_hit = (not req_ev) or any(eid in observed_ids for eid in req_ev)
-            min_hyps = int(exp.get("min_hypotheses", 1))
+            supported_cited_ids = {
+                eid
+                for h in report.hypotheses
+                if h.status == "supported"
+                for eid in h.supporting_evidence_ids
+                if eid in observed_ids
+            }
+            if exp["expect_abstain"]:
+                ev_hit = (not req_ev) or any(eid in observed_ids for eid in req_ev)
+            else:
+                ev_hit = (not req_ev) or any(eid in supported_cited_ids for eid in req_ev)
+            min_hyps = int(exp.get("min_hypotheses", 0 if exp["expect_abstain"] else 1))
             hyps_ok = len(report.hypotheses) >= min_hyps
 
             passed = (
@@ -581,6 +630,7 @@ def evaluate_s2(
             case_results.append(
                 {
                     "case_id": item["case_id"],
+                    "split": item.get("split", "dev"),
                     "category": item["category"],
                     "passed": passed,
                     "status": report.status,
@@ -591,6 +641,9 @@ def evaluate_s2(
                     "rc_ok": rc_ok,
                     "ev_hit": ev_hit,
                     "sources_inspected": report.sources_inspected,
+                    "floor_calls": sum(
+                        1 for t in report.tool_audit_trail if t.invoked_by == "deterministic_coverage_floor"
+                    ),
                     "fabricated_citations": report.fabricated_citations_caught,
                     "confidence": report.confidence,
                     "probable_root_cause": report.probable_root_cause,
@@ -600,6 +653,16 @@ def evaluate_s2(
             )
 
         svc.close()
+
+        by_split: dict[str, dict[str, Any]] = {}
+        for split_name in sorted({c.get("split", "dev") for c in case_results}):
+            split_cases = [c for c in case_results if c.get("split", "dev") == split_name]
+            split_passed = sum(1 for c in split_cases if c.get("passed"))
+            by_split[split_name] = {
+                "dataset_size": len(split_cases),
+                "passed": split_passed,
+                "overall_pass_rate": round(split_passed / max(1, len(split_cases)), 4),
+            }
 
         total_cost = round(sum(u.estimated_cost_usd for u in gateway.usage_log), 6)
         avg_lat = (
@@ -621,6 +684,7 @@ def evaluate_s2(
             "scenario": "s2_incident",
             "profile": profile,
             "dataset_size": len(cases),
+            "by_split": by_split,
             "metrics": {
                 "overall_pass_rate": round(totals["passed"] / totals["total"], 4),
                 "root_cause_accuracy": round(

@@ -19,10 +19,10 @@ class MultiScenarioFakeTransport:
     def __call__(self, **kwargs: Any) -> dict[str, Any]:
         sys_msg = kwargs["messages"][0]["content"].lower()
         if "tools" in kwargs:
-            has_tool_reply = any(m.get("role") == "tool" for m in kwargs["messages"])
-            if not has_tool_reply:
+            tool_replies = sum(1 for m in kwargs["messages"] if m.get("role") == "tool")
+            if tool_replies == 0:
                 return {
-                    "id": "fake-http-tool",
+                    "id": "fake-http-tool-1",
                     "model": kwargs["model"],
                     "choices": [
                         {
@@ -48,6 +48,48 @@ class MultiScenarioFakeTransport:
                         }
                     ],
                     "usage": {"prompt_tokens": 250, "completion_tokens": 60},
+                }
+            if tool_replies == 1:
+                return {
+                    "id": "fake-http-tool-2",
+                    "model": kwargs["model"],
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "tc-http-2",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "inspect_service_config_and_code",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "service": "door-controller-gateway",
+                                                    "query": "pool v2.14",
+                                                }
+                                            ),
+                                        },
+                                    },
+                                    {
+                                        "id": "tc-http-3",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "query_telemetry_metrics",
+                                            "arguments": json.dumps(
+                                                {
+                                                    "service": "door-controller-gateway",
+                                                    "query": "pool latency",
+                                                }
+                                            ),
+                                        },
+                                    },
+                                ],
+                            }
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 310, "completion_tokens": 75},
                 }
             return {
                 "id": "fake-http-tool-done",
