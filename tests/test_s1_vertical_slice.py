@@ -307,6 +307,11 @@ def test_s1_unanswered_approval_expires_on_read_and_blocks_late_decision(tmp_pat
     assert checked.status == "EXPIRED"
     assert any(e.stage == "human_approval" and e.status == "expired" for e in checked.stage_history)
 
+    # LangGraph checkpointer must agree with workflow_runs (no longer interrupted)
+    ckpt_state = svc._graph.get_state({"configurable": {"thread_id": paused.run_id}})
+    assert ckpt_state.next == ()
+    assert ckpt_state.values.get("status") == "EXPIRED"
+
     listed = svc.list_runs()
     assert listed[0].run_id == paused.run_id
     assert listed[0].status == "EXPIRED"

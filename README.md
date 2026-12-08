@@ -16,7 +16,7 @@ All workflows, incidents, logs, configs, metrics, and runbooks in this repositor
 
 | Role | Scenario | What Is Demonstrated |
 |---|---|---|
-| **Primary (Full Depth)** | **Scenario 1 — AI Workflow Orchestration** | Durable engineering change & rollout intake workflow using **LangGraph** (`SqliteSaver` locally / `PostgresSaver` on Azure), deterministic schema validation & idempotency guard, LiteLLM risk classification, deterministic enterprise policy floor (AI cannot bypass approvals), non-blocking `async_mode=true` (`HTTP 202` + live stage streaming), bounded exponential-backoff retries + terminal `FAILED` state, automated canary verification, and durable LangGraph `interrupt()` human approval with automatic on-read/sweep expiry (`EXPIRED`), rejection (`REJECTED`), and zero-re-execution checkpoint resume across process restarts. |
+| **Primary (Full Depth)** | **Scenario 1 — AI Workflow Orchestration** | Durable engineering change & rollout intake workflow using **LangGraph** (`SqliteSaver` locally / `PostgresSaver` on Azure), deterministic schema validation & idempotency guard, LiteLLM risk classification, deterministic enterprise policy floor (AI cannot bypass approvals), non-blocking `async_mode=true` (`HTTP 202` + live stage streaming), bounded exponential-backoff retries + terminal `FAILED` state, automated canary verification, and durable LangGraph `interrupt()` human approval with automatic on-read expiry reconciliation (`EXPIRED` across both app state and LangGraph checkpointer), rejection (`REJECTED`), and zero-re-execution checkpoint resume across process restarts. |
 | **Secondary (Focused End-to-End)** | **Scenario 2 — AI Incident Investigation Agent** | Evidence-based incident investigator using a bounded multi-turn **native LiteLLM `tool_calls`** loop across **4 read-only synthetic sources** (application logs, service config/code, telemetry metrics, runbooks) guided by explicit investigation plans, requiring genuine post-observation cross-source validation backed by a minimal `≥2`-source coverage floor, competing hypotheses with supporting & contradicting evidence, a **code-enforced anti-fabrication citation verifier**, calibrated **abstention & escalation** on insufficient/conflicting/out-of-authority incidents, and human-reviewed (never auto-executed) remediation recommendations. |
 
 Both scenarios share a single **FastAPI REST API & Web Control Plane**, a single **centralized LiteLLM `ModelGateway`**, a dual-backend **durable `StateStore`**, structured trace logging, and one **reproducible evaluation harness**.
@@ -25,17 +25,17 @@ Both scenarios share a single **FastAPI REST API & Web Control Plane**, a single
 
 ## Verified Benchmark Snapshot (Live Claude 5.5 via LiteLLM)
 
-Evaluated across **29 cases** (`15` S1 + `14` S2: `10` dev + `4` unseen holdout) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/native tool loop/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases, with context trimming & caching configured for runtime traffic):
+Evaluated across **29 cases** (`15` S1 + `14` S2: `10` core dev + `4` post-v1 extended cases) comparing `baseline` (`claude-sonnet-5-5` on every step) vs. `optimized` (`claude-haiku-5-5` for triage/parse/plan/native tool loop/clear synthesis + adaptive `claude-sonnet-5-5` escalation on low-confidence/conflicting/out-of-authority cases, with context trimming & caching configured for runtime traffic):
 
 | Metric | Baseline (`sonnet`) | Optimized (`haiku` + adaptive `sonnet`) | Delta |
 |---|---:|---:|---:|
 | **S1 Workflow Pass Rate (15 cases)** | 100.0% | **100.0%** | +0.0% (preserved) |
-| **S2 Incident Pass Rate (10 dev + 4 unseen holdout)** | 100.0% *(10/10 dev, 4/4 holdout)* | **100.0%** *(10/10 dev, 4/4 holdout)* | +0.0% (preserved) |
+| **S2 Incident Pass Rate (10 dev + 4 extended)** | 100.0% *(10/10 dev, 4/4 ext)* | **100.0%** *(10/10 dev, 4/4 ext)* | +0.0% (preserved) |
 | **S2 Evidence Precision / Fabricated Citations** | 100.0% / 0.0% | **100.0% / 0.0%** | Zero hallucinations |
-| **Combined 29-Case Cost (USD)** | `$0.626190` | **`$0.119171`** | **-81.0% cost** |
-| **Avg Cost per Case (USD)** | `$0.021593` | **`$0.004109`** | **5.3× cheaper** |
+| **Combined 29-Case Cost (USD)** | `$0.611020` | **`$0.115095`** | **-81.2% cost** |
+| **Avg Cost per Case (USD)** | `$0.021070` | **`$0.003969`** | **5.3× cheaper** |
 
-Full v1 → final failure analysis (5 empirically caught failures & fixes) and per-model usage breakdown: [`docs/EVALUATION_AND_COST_REPORT.md`](docs/EVALUATION_AND_COST_REPORT.md).
+Full v1 → final failure analysis (6 empirically caught failures & fixes) and per-model usage breakdown: [`docs/EVALUATION_AND_COST_REPORT.md`](docs/EVALUATION_AND_COST_REPORT.md).
 
 ---
 
@@ -161,5 +161,5 @@ bash infra/teardown-azure.sh
 
 - **`SpendCapExceededError` (HTTP 402):** Cumulative spend reached `SPEND_CAP_USD` (default `$15.00`). Increase `SPEND_CAP_USD` in `.env` or Azure Container App env vars only after reviewing `/api/v1/telemetry/summary`.
 - **`UnsupportedParamsError` on Claude 5.5 models:** `src/accesscore/gateway.py` sets `litellm.drop_params = True` so models that disallow custom `temperature` drop unsupported parameters automatically.
-- **Safari blocks `az login` localhost redirect:** Use `az login --use-device-code` and complete device login in Chrome or a Private window.
+- **Safari blocks `az login` localhost redirect or Entra Security Defaults blocks device code (`AADSTS530035`):** Run `BROWSER='/bin/echo %s' az login --tenant <TENANT_ID>` and paste the printed authorization URL into a **Chrome Incognito** window to complete MFA cleanly.
 - **PostgreSQL connection refused during local testing:** Leave `DATABASE_URL=sqlite:///./data/accesscore.db` locally; PostgreSQL is only required when `DATABASE_URL` begins with `postgresql://`.

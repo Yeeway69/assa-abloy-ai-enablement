@@ -13,6 +13,7 @@ LangGraph state machine with:
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -49,7 +50,12 @@ SENSITIVE_PROD_SERVICES = frozenset(
     }
 )
 SENSITIVE_PROD_TYPES = frozenset({"access_policy", "firmware_rollout", "schema_migration"})
-PROHIBITED_MARKERS = ("drop table", "disable auth", "bypass-approval", "disable-mfa")
+PROHIBITED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("drop table", re.compile(r"\bdrop\s+table\b")),
+    ("disable auth", re.compile(r"\bdisable\s+auth\b")),
+    ("bypass approval", re.compile(r"\bbypass[\s-]+approval\b")),
+    ("disable mfa", re.compile(r"\bdisable[\s-]+mfa\b")),
+)
 
 CLASSIFY_SYSTEM_PROMPT = """You are an AI risk triage assistant for AccessCore, a cloud access-control platform.
 Analyze the incoming engineering change request and return ONLY a valid JSON object matching:
@@ -69,6 +75,7 @@ class TransientRolloutError(RuntimeError):
 
 class ChangeGraphState(TypedDict, total=False):
     run_id: str
+    created_at: str | None
     request: dict[str, Any]
     profile: str | None
     retry_delay_override: float | None
@@ -98,13 +105,13 @@ def evaluate_deterministic_policy(
     ai_overridden = False
 
     combined_text = f"{req.title} {req.description}".lower()
-    for marker in PROHIBITED_MARKERS:
-        if marker in combined_text:
+    for label, pattern in PROHIBITED_PATTERNS:
+        if pattern.search(combined_text):
             blocked = True
             effective_risk = "critical"
             requires_approval = True
             ai_overridden = True
-            reasons.append(f"Blocked by hard security policy: prohibited operation '{marker}'")
+            reasons.append(f"Blocked by hard security policy: prohibited operation '{label}'")
 
     if req.environment == "production":
         if req.service.lower() in SENSITIVE_PROD_SERVICES:
@@ -335,6 +342,11 @@ class ChangeWorkflowService:
                         )
                     )
                     # Persist intermediate retry progress so async pollers see each retry live.
+                    created_dt = (
+                        datetime.fromisoformat(state["created_at"])
+                        if state.get("created_at")
+                        else None
+                    )
                     partial = self._state_to_run(
                         {
                             **state,
@@ -343,6 +355,7 @@ class ChangeWorkflowService:
                             "stage_history": history,
                         },
                         req,
+                        created_at=created_dt,
                     )
                     self.store.save_workflow_run(partial)
                     if attempt < self.max_rollout_retries and base_delay > 0:
@@ -614,6 +627,7 @@ class ChangeWorkflowService:
 
         initial_state: ChangeGraphState = {
             "run_id": run_id,
+            "created_at": existing.created_at.isoformat(),
             "request": req.model_dump(mode="json"),
             "profile": profile,
             "retry_delay_override": retry_delay_override,
@@ -685,7 +699,9 @@ class ChangeWorkflowService:
         return run
 
     def expire_if_overdue(self, run: WorkflowRun) -> WorkflowRun:
-        """Deterministically transition unanswered overdue AWAITING_APPROVAL runs to EXPIRED."""
+        """Deterministically transition unanswered overdue AWAITING_APPROVAL runs to EXPIRED
+        in both workflow_runs and the durable LangGraph checkpointer.
+        """
         if (
             run.status == "AWAITING_APPROVAL"
             and run.approval_expires_at is not None
@@ -712,18 +728,18 @@ class ChangeWorkflowService:
                 }
             )
             self.store.save_workflow_run(expired)
+            config = {"configurable": {"thread_id": run.run_id}}
+            self._graph.update_state(
+                config,
+                {
+                    "status": "EXPIRED",
+                    "error_message": expired.error_message,
+                    "stage_history": [e.model_dump(mode="json") for e in expired_history],
+                },
+                as_node="human_approval_gate",
+            )
             return expired
         return run
-
-    def sweep_expired_approvals(self, limit: int = 200) -> list[WorkflowRun]:
-        """Reconcile all overdue AWAITING_APPROVAL runs and return those newly expired."""
-        newly_expired: list[WorkflowRun] = []
-        for run in self.store.list_workflow_runs(limit=limit):
-            if run.status == "AWAITING_APPROVAL":
-                updated = self.expire_if_overdue(run)
-                if updated.status == "EXPIRED":
-                    newly_expired.append(updated)
-        return newly_expired
 
     def get_run(self, run_id: str) -> WorkflowRun | None:
         run = self.store.get_workflow_run(run_id)

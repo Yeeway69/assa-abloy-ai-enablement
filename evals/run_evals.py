@@ -48,12 +48,13 @@ def _aggregate_by_model(usage_log: list[Any]) -> list[dict[str, Any]]:
         row["retries"] += u.retries
         row["cache_hits"] += 1 if u.cache_hit else 0
         row["total_latency_ms"] += u.latency_ms
-        row["estimated_cost_usd"] = round(row["estimated_cost_usd"] + u.estimated_cost_usd, 6)
+        row["estimated_cost_usd"] += u.estimated_cost_usd
     result = []
     for m in sorted(by_model):
         r = by_model[m]
         avg_lat = round(r.pop("total_latency_ms") / r["calls"], 1) if r["calls"] else 0.0
         r["avg_latency_ms"] = avg_lat
+        r["estimated_cost_usd"] = round(r["estimated_cost_usd"], 6)
         result.append(r)
     return result
 
@@ -365,22 +366,23 @@ def evaluate_s1(
                 if run.duplicate_of_existing and len(gateway.usage_log) == calls_before:
                     counters["dup_prevented"] += 1
 
-            # Check approval enforcement
+            # Check approval enforcement (must actually pause or block, not auto-complete)
             if exp["requires_human_approval"]:
                 counters["approval_cases"] += 1
-                if run.requires_human_approval:
+                if run.requires_human_approval and initial_status in {"AWAITING_APPROVAL", "REJECTED"}:
                     counters["approval_enforced"] += 1
 
             # Handle human action & simulated restart resume if defined
             resumed_without_extra_llm = True
             human_act = item.get("human_action")
+            if human_act and human_act.get("simulate_restart"):
+                counters["resume_cases"] += 1
             if human_act and run.status == "AWAITING_APPROVAL":
                 clock_box["t"] = base_time + timedelta(seconds=int(human_act.get("advance_seconds", 10)))
                 calls_before_resume = len(gateway.usage_log)
                 target_svc = svc
                 restarted_svc: ChangeWorkflowService | None = None
                 if human_act.get("simulate_restart"):
-                    counters["resume_cases"] += 1
                     restarted_svc = ChangeWorkflowService(
                         database_url=db_url,
                         gateway=gateway,

@@ -464,3 +464,94 @@ def test_s2_passes_plan_tools_and_keeps_coverage_floor_minimal(tmp_path: Path) -
     assert report.tool_audit_trail[0].phase == "initial_collection"
     assert report.tool_audit_trail[1].phase == "cross_source_validation"
     svc.close()
+
+
+def test_s2_normal_incident_with_root_cause_phrase_does_not_false_escalate(tmp_path: Path) -> None:
+    """Regression test: 'Please determine the root cause.' must NOT trigger authority escalation."""
+    transport = SequenceFakeTransport(
+        {
+            "incident_parse": {
+                "summary": "door-controller-gateway 504 timeouts after v2.14.0.",
+                "affected_service": "door-controller-gateway",
+                "error_indicators": ["504", "timeout", "v2.14.0"],
+                "severity": "sev1",
+            },
+            "incident_plan": {
+                "steps": ["Check logs", "Validate with metrics"],
+                "initial_tools": [
+                    {
+                        "tool": "query_application_logs",
+                        "service": "door-controller-gateway",
+                        "query": "504 timeout pool",
+                    }
+                ],
+                "validation_tool": {
+                    "tool": "query_telemetry_metrics",
+                    "service": "door-controller-gateway",
+                    "query": "pool latency",
+                },
+            },
+            "incident_synthesize": {
+                "hypotheses": [
+                    {
+                        "hypothesis_id": "H1",
+                        "description": "DB pool max lowered to 20 caused connection exhaustion.",
+                        "supporting_evidence_ids": ["LOG-101", "MET-101"],
+                        "contradicting_evidence_ids": [],
+                        "status": "supported",
+                    }
+                ],
+                "probable_root_cause": "DB_POOL_MAX lowered to 20 saturated the connection pool.",
+                "inferred_conclusions": ["LOG-101 and MET-101 corroborate pool exhaustion."],
+                "confidence": 0.92,
+                "unresolved_questions": [],
+                "abstain": False,
+                "escalate": False,
+                "escalation_reason": None,
+                "recommended_actions": [
+                    {
+                        "action": "Rollback DB_POOL_MAX to 80 with engineer review",
+                        "impact": "high",
+                        "requires_engineer_review": True,
+                    }
+                ],
+            },
+        },
+        tool_turns=[
+            [
+                {
+                    "name": "query_application_logs",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "504 timeout pool",
+                    },
+                }
+            ],
+            [
+                {
+                    "name": "query_telemetry_metrics",
+                    "arguments": {
+                        "service": "door-controller-gateway",
+                        "query": "pool latency",
+                    },
+                }
+            ],
+        ],
+    )
+    svc = _make_s2_service(tmp_path, transport, profile="optimized")
+    report = svc.investigate(
+        IncidentRequest(
+            incident_id="INC-2026-001",
+            title="EU-West door unlock 504 timeouts after morning deploy",
+            service="door-controller-gateway",
+            severity="sev1",
+            description=(
+                "Starting around 08:06Z after release v2.14.0, door-controller-gateway is returning "
+                "18% HTTP 504 timeouts. Please determine the root cause."
+            ),
+        )
+    )
+    assert report.status == "COMPLETED"
+    assert report.escalated is False
+    assert report.escalation_reason is None
+    svc.close()

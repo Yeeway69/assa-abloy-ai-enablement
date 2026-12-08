@@ -73,7 +73,7 @@ flowchart TD
     ROLL -->|"Canary Healthy"| VER{"Deterministic\nCanary Verification\n(Latency SLO, Error Rate)"}
     VER -->|"Check Failed"| FAIL
     VER -->|"Low/Med Auto-Eligible"| FIN["Finalize Promotion\nTerminal: COMPLETED"]
-    VER -->|"Approval Required"| INT["LangGraph interrupt()\nPersisted Checkpoint\nStatus: AWAITING_APPROVAL\n(Auto-expires on read/sweep\nif unanswered past timeout)"]
+    VER -->|"Approval Required"| INT["LangGraph interrupt()\nPersisted Checkpoint\nStatus: AWAITING_APPROVAL\n(Auto-expires on read across\nDB + LangGraph checkpointer)"]
     INT -->|"POST /decision\nCommand(resume=...)"| EXP{"Deterministic\nTimeout Check\nnow > expires_at?"}
     EXP -->|"Expired"| EXPR["Terminal: EXPIRED"]
     EXP -->|"Reviewer Rejected"| REJ["Terminal: REJECTED"]

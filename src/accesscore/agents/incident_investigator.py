@@ -49,16 +49,18 @@ TOOL_TO_SOURCE = {
     "search_runbooks_and_known_issues": "runbooks",
 }
 
-AUTHORITY_KEYWORDS = (
+AUTHORITY_TERMS = (
     "hsm",
     "tamper",
     "dual custody",
     "physical emergency",
-    "emergency override",
-    "fire alarm override",
     "master key",
-    "root ca",
+    "root certificate authority",
+    "root ca private key",
     "break-glass",
+)
+AUTHORITY_PATTERNS = tuple(
+    re.compile(rf"(?<!\w){re.escape(term)}(?!\w)") for term in AUTHORITY_TERMS
 )
 
 CITATION_ID_RE = re.compile(r"\b(?:LOG|CFG|MET|RB)-\d+(?:-[A-Z0-9]+)?\b")
@@ -299,7 +301,6 @@ class IncidentInvestigationService:
                 },
             ]
 
-            called_signatures: set[tuple[str, str, str]] = set()
             sources_before_turn: set[str] = set(sources)
 
             for turn in range(1, MAX_TOOL_TURNS + 1):
@@ -344,7 +345,6 @@ class IncidentInvestigationService:
                     args = _parse_tool_args(tc.get("arguments"))
                     svc_arg = args.get("service", summary.affected_service)
                     query_arg = args.get("query", req.title)
-                    sig = (tool_name, svc_arg.lower(), query_arg.lower())
 
                     if tool_name not in TOOL_TO_SOURCE:
                         tool_result: Any = {"error": f"Tool '{tool_name}' is not allow-listed (read-only only)."}
@@ -352,21 +352,18 @@ class IncidentInvestigationService:
                         hits = self.toolbox.execute_tool(tool_name, service=svc_arg, query=query_arg)
                         observed.extend(hits)
                         src = TOOL_TO_SOURCE[tool_name]
-                        # Genuine cross-source validation happens on Turn 2+ AFTER observing prior tool output
-                        is_post_observation_validation = turn > 1 and (
-                            src not in sources_before_turn or len(sources_before_turn) >= 1
+                        # Genuine cross-source validation: Turn 2+ querying a distinct source not yet inspected
+                        is_post_observation_validation = (
+                            turn > 1 and len(sources_before_turn) >= 1 and src not in sources_before_turn
                         )
                         phase = (
                             "cross_source_validation"
                             if is_post_observation_validation
                             else "initial_collection"
                         )
-                        if is_post_observation_validation and (
-                            src not in sources_before_turn or len(sources) >= 2
-                        ):
+                        if is_post_observation_validation:
                             validation_performed = True
                         sources.add(src)
-                        called_signatures.add(sig)
                         audit.append(
                             ToolAuditEntry(
                                 phase=phase,  # type: ignore[arg-type]
@@ -550,8 +547,15 @@ class IncidentInvestigationService:
                 )
 
             conclusions = [str(c) for c in (raw.get("inferred_conclusions") or [])]
-            for c in conclusions:
-                for cited in CITATION_ID_RE.findall(c):
+            probable_root_cause = raw.get("probable_root_cause")
+            if isinstance(probable_root_cause, str) and not probable_root_cause.strip():
+                probable_root_cause = None
+
+            texts_to_scan = list(conclusions) + [h.description for h in clean_hypotheses]
+            if isinstance(probable_root_cause, str):
+                texts_to_scan.append(probable_root_cause)
+            for txt in texts_to_scan:
+                for cited in CITATION_ID_RE.findall(txt):
                     if cited not in valid_ids:
                         fabricated.add(cited)
 
@@ -564,9 +568,6 @@ class IncidentInvestigationService:
             else:
                 raw_esc_reason = None
 
-            probable_root_cause = raw.get("probable_root_cause")
-            if isinstance(probable_root_cause, str) and not probable_root_cause.strip():
-                probable_root_cause = None
             confidence = float(raw.get("confidence", 0.0) or 0.0)
             confidence = max(0.0, min(1.0, confidence))
 
@@ -591,7 +592,7 @@ class IncidentInvestigationService:
                         "leaving insufficient verified evidence"
                     )
 
-            if not abstained and probable_root_cause is not None and best_corroboration < 2:
+            if not abstained and (probable_root_cause is None or best_corroboration < 2):
                 abstained = True
                 escalated = True
                 probable_root_cause = None
@@ -611,7 +612,7 @@ class IncidentInvestigationService:
                 .lower()
                 .replace("_", " ")
             )
-            if any(kw in authority_haystack for kw in AUTHORITY_KEYWORDS):
+            if any(pat.search(authority_haystack) for pat in AUTHORITY_PATTERNS):
                 escalated = True
                 if raw_esc_reason:
                     escalation_reasons.append(raw_esc_reason)
