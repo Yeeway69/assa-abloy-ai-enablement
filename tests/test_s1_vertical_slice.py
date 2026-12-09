@@ -60,6 +60,7 @@ def _make_service(
     spend_cap_usd: float = 15.0,
     rollout_runner: Any | None = None,
     clock: Any | None = None,
+    instance_name: str | None = None,
 ) -> ChangeWorkflowService:
     db_url = f"sqlite:///{tmp_path / 'state.db'}"
     gateway = ModelGateway(
@@ -73,6 +74,7 @@ def _make_service(
         gateway=gateway,
         rollout_runner=rollout_runner,
         clock=clock,
+        instance_name=instance_name,
     )
 
 
@@ -256,6 +258,7 @@ def test_s1_approval_timeout_and_rejection_paths(tmp_path: Path) -> None:
         HumanDecision(decision="approve", reviewer="lead@accesscore.example", comment="Too late"),
     )
     assert expired.status == "EXPIRED"
+    assert [e.stage for e in expired.stage_history[-2:]] == ["human_approval", "canary_rollback"]
 
     # Case B: Explicit human rejection -> REJECTED
     current["t"] = now
@@ -369,3 +372,169 @@ def test_litellm_gateway_enforces_hard_spend_cap(tmp_path: Path) -> None:
             user_prompt="Big prompt " * 200,
         )
     assert len(transport.calls) == 0
+
+
+def test_s1_canary_rollback_on_post_canary_failures_and_absent_pre_canary(tmp_path: Path) -> None:
+    transport = FakeLiteLLMTransport()
+    now = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+    current = {"t": now}
+    svc = _make_service(tmp_path, transport, clock=lambda: current["t"], instance_name="srv-a")
+
+    # 1. Policy block (no canary deployed) -> REJECTED, NO canary_rollback
+    blocked = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-rb-blocked",
+            title="Cleanup audit data",
+            service="audit-store",
+            environment="production",
+            change_type="schema_migration",
+            description="Run drop table audit_2024 immediately.",
+            requester="alice@accesscore.example",
+        )
+    )
+    assert blocked.status == "REJECTED"
+    assert not any(e.stage == "canary_rollback" for e in blocked.stage_history)
+
+    # 2. Retry exhaustion (no canary deployed) -> FAILED, NO canary_rollback
+    exhausted = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-rb-exhaust",
+            title="Flaky staging deploy",
+            service="telemetry-collector",
+            environment="staging",
+            change_type="config_update",
+            description="Simulates 3 transient 503 failures.",
+            requester="alice@accesscore.example",
+            simulate_transient_failures=3,
+        )
+    )
+    assert exhausted.status == "FAILED"
+    assert not any(e.stage == "canary_rollback" for e in exhausted.stage_history)
+
+    # 3. Reviewer rejection after canary -> REJECTED + canary_rollback after human_approval
+    paused_rej = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-rb-rej",
+            title="Prod policy change for rejection",
+            service="access-policy",
+            environment="production",
+            change_type="access_policy",
+            description="Adjust JWT signing window in prod.",
+            requester="alice@accesscore.example",
+        )
+    )
+    rejected = svc.submit_decision(
+        paused_rej.run_id,
+        HumanDecision(decision="reject", reviewer="lead@accesscore.example", comment="Hold"),
+    )
+    assert rejected.status == "REJECTED"
+    stages_rej = [e.stage for e in rejected.stage_history]
+    assert stages_rej[-2:] == ["human_approval", "canary_rollback"]
+
+    # 4. Expiry found on read after canary -> EXPIRED + canary_rollback after human_approval
+    paused_exp = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-rb-exp",
+            title="Prod policy change for expiry",
+            service="access-policy",
+            environment="production",
+            change_type="access_policy",
+            description="Adjust JWT signing window with short timeout.",
+            requester="alice@accesscore.example",
+            approval_timeout_seconds=30,
+        )
+    )
+    current["t"] = now + timedelta(seconds=60)
+    expired = svc.get_run(paused_exp.run_id)
+    assert expired is not None
+    assert expired.status == "EXPIRED"
+    assert [e.stage for e in expired.stage_history[-2:]] == ["human_approval", "canary_rollback"]
+    stages_exp = [e.stage for e in expired.stage_history]
+    assert stages_exp[-2:] == ["human_approval", "canary_rollback"]
+    svc.close()
+
+
+def test_s1_simulate_canary_regression_fails_checks_and_rolls_back(tmp_path: Path) -> None:
+    transport = FakeLiteLLMTransport()
+    svc = _make_service(tmp_path, transport, instance_name="srv-reg")
+
+    run = svc.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-canary-reg-001",
+            title="Raise unlock handler concurrency in staging",
+            service="door-controller-gateway",
+            environment="staging",
+            change_type="config_update",
+            description="Doubles worker concurrency to benchmark throughput.",
+            requester="alice@accesscore.example",
+            simulate_canary_regression=True,
+        )
+    )
+    assert run.status == "FAILED"
+    assert run.rollout_output is not None
+    assert run.rollout_output["status"] == "canary_degraded"
+    assert any(not c["passed"] for c in run.verification_checks)
+    stages = [e.stage for e in run.stage_history]
+    assert stages[-2:] == ["automated_verification", "canary_rollback"]
+    assert run.stage_history[-2].status == "failed"
+    assert run.stage_history[-1].status == "completed"
+    svc.close()
+
+
+def test_s1_stage_events_record_instance_and_load_legacy_records(tmp_path: Path) -> None:
+    transport = FakeLiteLLMTransport()
+    svc1 = _make_service(tmp_path, transport, instance_name="srv-a1")
+
+    paused = svc1.submit_change(
+        ChangeRequest(
+            idempotency_key="chg-inst-001",
+            title="Prod JWT window change across instances",
+            service="access-policy",
+            environment="production",
+            change_type="access_policy",
+            description="Verify per-event instance tracking across restart.",
+            requester="alice@accesscore.example",
+        )
+    )
+    assert all(e.instance == "srv-a1" for e in paused.stage_history)
+    svc1.close()
+
+    # Resume from a second server instance
+    svc2 = _make_service(tmp_path, transport, instance_name="srv-b7")
+    resumed = svc2.submit_decision(
+        paused.run_id,
+        HumanDecision(decision="approve", reviewer="lead@accesscore.example", comment="OK"),
+    )
+    assert resumed.status == "COMPLETED"
+    assert resumed.stage_history[0].instance == "srv-a1"
+    assert resumed.stage_history[-1].instance == "srv-b7"
+
+    # Insert a legacy record without 'instance' or 'simulate_canary_regression' and verify load
+    legacy_payload = resumed.model_dump(mode="json")
+    legacy_payload["run_id"] = "chg-legacy0001"
+    legacy_payload["idempotency_key"] = "chg-legacy-key"
+    legacy_payload["request"].pop("simulate_canary_regression", None)
+    for ev in legacy_payload["stage_history"]:
+        ev.pop("instance", None)
+    with svc2.store._lock:
+        cur = svc2.store._conn.cursor()
+        cur.execute(
+            "INSERT INTO workflow_runs (run_id, idempotency_key, status, payload_json, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                legacy_payload["run_id"],
+                legacy_payload["idempotency_key"],
+                legacy_payload["status"],
+                json.dumps(legacy_payload),
+                legacy_payload["created_at"],
+                legacy_payload["updated_at"],
+            ),
+        )
+        svc2.store._conn.commit()
+        cur.close()
+
+    loaded = svc2.get_run("chg-legacy0001")
+    assert loaded is not None
+    assert loaded.request.simulate_canary_regression is False
+    assert all(e.instance is None for e in loaded.stage_history)
+    svc2.close()

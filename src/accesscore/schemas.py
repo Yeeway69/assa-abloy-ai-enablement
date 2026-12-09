@@ -63,6 +63,7 @@ class ChangeRequest(BaseModel):
     requester: str = Field(min_length=3, max_length=150)
     approval_timeout_seconds: int = Field(default=3600, ge=1, le=86400)
     simulate_transient_failures: int = Field(default=0, ge=0, le=5)
+    simulate_canary_regression: bool = False
 
 
 class RiskClassification(BaseModel):
@@ -92,6 +93,7 @@ class StageEvent(BaseModel):
     status: Literal["started", "completed", "retried", "waiting", "failed", "rejected", "expired"]
     detail: str
     timestamp: datetime = Field(default_factory=utc_now)
+    instance: str | None = None
 
 
 class HumanDecision(BaseModel):

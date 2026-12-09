@@ -17,9 +17,12 @@ from accesscore import __version__
 from accesscore.agents.incident_investigator import IncidentInvestigationService
 from accesscore.gateway import ModelGateway, ModelGatewayError, SpendCapExceededError
 from accesscore.persistence import StateStore
-from accesscore.schemas import ChangeRequest, HumanDecision, IncidentRequest
+from accesscore.schemas import ChangeRequest, HumanDecision, IncidentRequest, utc_now
 from accesscore.tools.evidence_sources import SAMPLE_INCIDENTS
-from accesscore.workflows.change_intake import ChangeWorkflowService
+from accesscore.workflows.change_intake import (
+    ChangeWorkflowService,
+    SelfApprovalForbiddenError,
+)
 
 load_dotenv()
 
@@ -41,6 +44,7 @@ def create_app(
     gateway: ModelGateway | None = None,
     store: StateStore | None = None,
     eval_summary_path: Path = EVAL_SUMMARY_PATH,
+    instance_name: str | None = None,
 ) -> FastAPI:
     db_url = database_url or os.getenv("DATABASE_URL", "sqlite:///./data/accesscore.db")
     profile = model_profile or os.getenv("MODEL_PROFILE", "optimized")
@@ -61,8 +65,11 @@ def create_app(
     shared_gateway.total_spend_usd = round(
         max(shared_gateway.total_spend_usd, persisted_spend), 8
     )
-    s1_service = ChangeWorkflowService(store=shared_store, gateway=shared_gateway)
+    s1_service = ChangeWorkflowService(
+        store=shared_store, gateway=shared_gateway, instance_name=instance_name
+    )
     s2_service = IncidentInvestigationService(store=shared_store, gateway=shared_gateway)
+    started_at = utc_now().isoformat()
 
     app = FastAPI(
         title="AccessCore AI Enablement Platform",
@@ -96,6 +103,8 @@ def create_app(
             "model_profile": shared_gateway.profile_name,
             "total_spend_usd": round(shared_gateway.total_spend_usd, 6),
             "spend_cap_usd": shared_gateway.spend_cap_usd,
+            "instance": s1_service.instance_name,
+            "started_at": started_at,
         }
 
     # --- Scenario 1 (Primary): Durable Engineering Change Workflow ---
@@ -143,6 +152,8 @@ def create_app(
             return run.model_dump(mode="json")
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except SelfApprovalForbiddenError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 

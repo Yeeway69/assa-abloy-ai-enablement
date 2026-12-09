@@ -13,7 +13,9 @@ LangGraph state machine with:
 from __future__ import annotations
 
 import logging
+import os
 import re
+import socket
 import time
 import uuid
 from collections.abc import Callable
@@ -71,6 +73,19 @@ Be conservative on production authentication, firmware, access-policy, breaking 
 
 class TransientRolloutError(RuntimeError):
     """Transient downstream rollout failure eligible for bounded retry."""
+
+
+class SelfApprovalForbiddenError(PermissionError):
+    """Raised when a change requester attempts to approve their own change."""
+
+
+def _default_instance_name() -> str:
+    return (
+        os.getenv("INSTANCE_NAME")
+        or os.getenv("CONTAINER_APP_REPLICA_NAME")
+        or socket.gethostname()
+        or "local"
+    )
 
 
 class ChangeGraphState(TypedDict, total=False):
@@ -161,6 +176,16 @@ def default_rollout_runner(req: ChangeRequest, attempt: int) -> dict[str, Any]:
         raise TransientRolloutError(
             f"Synthetic staging/canary target '{req.service}' returned HTTP 503 on attempt {attempt}"
         )
+    if req.simulate_canary_regression:
+        return {
+            "canary_id": f"canary-{req.service[:12]}-{attempt}",
+            "environment": req.environment,
+            "target_service": req.service,
+            "p95_latency_ms": 212.0,
+            "error_rate_pct": 4.2,
+            "status": "canary_degraded",
+            "access_grant_parity_ok": False,
+        }
     return {
         "canary_id": f"canary-{req.service[:12]}-{attempt}",
         "environment": req.environment,
@@ -214,6 +239,7 @@ class ChangeWorkflowService:
         max_rollout_retries: int = 3,
         retry_base_delay_seconds: float = 0.01,
         clock: Callable[[], datetime] | None = None,
+        instance_name: str | None = None,
     ) -> None:
         self._owns_store = store is None
         self.store = store or StateStore(database_url)
@@ -222,6 +248,7 @@ class ChangeWorkflowService:
         self.max_rollout_retries = max_rollout_retries
         self.retry_base_delay_seconds = retry_base_delay_seconds
         self._clock = clock or (lambda: datetime.now(UTC))
+        self.instance_name = instance_name or _default_instance_name()
         self._graph = self._build_graph()
 
     def _now(self) -> datetime:
@@ -233,7 +260,12 @@ class ChangeWorkflowService:
             status=status,  # type: ignore[arg-type]
             detail=detail,
             timestamp=self._now(),
+            instance=self.instance_name,
         ).model_dump(mode="json")
+
+    def _rollback_detail(self, rollout_output: dict[str, Any] | None) -> str:
+        canary_id = (rollout_output or {}).get("canary_id") or "canary"
+        return f"Canary {canary_id} rolled back; previous version restored at 100% traffic"
 
     def _build_graph(self) -> Any:
         builder = StateGraph(ChangeGraphState)
@@ -376,13 +408,18 @@ class ChangeWorkflowService:
             all_passed = all(c["passed"] for c in checks)
             history = list(state.get("stage_history", []))
             if not all_passed:
+                failed_checks = ", ".join(c["check"] for c in checks if not c["passed"])
                 history.append(
-                    self._event("automated_verification", "failed", "Canary verification failed")
+                    self._event(
+                        "automated_verification",
+                        "failed",
+                        f"Canary verification failed: {failed_checks}",
+                    )
                 )
                 return {
                     "status": "FAILED",
                     "verification_checks": checks,
-                    "error_message": "Automated canary verification failed",
+                    "error_message": "Automated canary verification failed; canary rolled back",
                     "stage_history": history,
                 }
             history.append(
@@ -434,7 +471,7 @@ class ChangeWorkflowService:
                         "status": "EXPIRED",
                         "reviewer": decision.reviewer,
                         "review_comment": decision.comment,
-                        "error_message": "Human approval window expired before decision",
+                        "error_message": "Human approval window expired before decision; canary rolled back",
                         "stage_history": history,
                     }
 
@@ -467,6 +504,20 @@ class ChangeWorkflowService:
                 "stage_history": history,
             }
 
+        def rollback_canary(state: ChangeGraphState) -> ChangeGraphState:
+            rollout_output = state.get("rollout_output")
+            if not rollout_output:
+                return {}
+            history = list(state.get("stage_history", []))
+            history.append(
+                self._event(
+                    "canary_rollback",
+                    "completed",
+                    self._rollback_detail(rollout_output),
+                )
+            )
+            return {"stage_history": history}
+
         def finalize_rollout(state: ChangeGraphState) -> ChangeGraphState:
             history = list(state.get("stage_history", []))
             history.append(
@@ -486,14 +537,14 @@ class ChangeWorkflowService:
 
         def route_after_verify(state: ChangeGraphState) -> str:
             if state.get("status") == "FAILED":
-                return END
+                return "rollback_canary"
             if state.get("requires_human_approval"):
                 return "human_approval_gate"
             return "finalize_rollout"
 
         def route_after_approval(state: ChangeGraphState) -> str:
             if state.get("status") in {"EXPIRED", "REJECTED"}:
-                return END
+                return "rollback_canary"
             return "finalize_rollout"
 
         builder.add_node("classify_request", classify_request)
@@ -501,6 +552,7 @@ class ChangeWorkflowService:
         builder.add_node("execute_rollout", execute_rollout)
         builder.add_node("verify_canary", verify_canary)
         builder.add_node("human_approval_gate", human_approval_gate)
+        builder.add_node("rollback_canary", rollback_canary)
         builder.add_node("finalize_rollout", finalize_rollout)
 
         builder.add_edge(START, "classify_request")
@@ -521,14 +573,15 @@ class ChangeWorkflowService:
             {
                 "human_approval_gate": "human_approval_gate",
                 "finalize_rollout": "finalize_rollout",
-                END: END,
+                "rollback_canary": "rollback_canary",
             },
         )
         builder.add_conditional_edges(
             "human_approval_gate",
             route_after_approval,
-            {"finalize_rollout": "finalize_rollout", END: END},
+            {"finalize_rollout": "finalize_rollout", "rollback_canary": "rollback_canary"},
         )
+        builder.add_edge("rollback_canary", END)
         builder.add_edge("finalize_rollout", END)
 
         return builder.compile(checkpointer=self.store.checkpointer)
@@ -598,6 +651,7 @@ class ChangeWorkflowService:
                     status="completed",
                     detail=f"Accepted async request '{req.title}' (idempotency_key={req.idempotency_key})",
                     timestamp=created_at,
+                    instance=self.instance_name,
                 )
             ],
             created_at=created_at,
@@ -660,6 +714,7 @@ class ChangeWorkflowService:
                     status="failed",
                     detail=f"Unhandled error: {exc}",
                     timestamp=self._now(),
+                    instance=self.instance_name,
                 )
             ]
             failed = existing.model_copy(
@@ -689,6 +744,14 @@ class ChangeWorkflowService:
             raise ValueError(
                 f"Workflow run '{run_id}' is in status '{existing.status}', not AWAITING_APPROVAL"
             )
+        if (
+            decision.decision == "approve"
+            and decision.reviewer.strip().lower() == existing.request.requester.strip().lower()
+        ):
+            raise SelfApprovalForbiddenError(
+                f"Requester '{existing.request.requester}' cannot approve their own change. "
+                "Run remains AWAITING_APPROVAL."
+            )
         config = {"configurable": {"thread_id": run_id}}
         resumed_state = self._graph.invoke(
             Command(resume=decision.model_dump(mode="json")),
@@ -717,12 +780,29 @@ class ChangeWorkflowService:
                         "without human decision"
                     ),
                     timestamp=now,
+                    instance=self.instance_name,
                 )
             ]
+            has_canary = run.rollout_output is not None
+            if has_canary:
+                expired_history.append(
+                    StageEvent(
+                        stage="canary_rollback",
+                        status="completed",
+                        detail=self._rollback_detail(run.rollout_output),
+                        timestamp=now,
+                        instance=self.instance_name,
+                    )
+                )
+            err_msg = (
+                "Human approval window expired before decision; canary rolled back"
+                if has_canary
+                else "Human approval window expired before decision"
+            )
             expired = run.model_copy(
                 update={
                     "status": "EXPIRED",
-                    "error_message": "Human approval window expired before decision",
+                    "error_message": err_msg,
                     "stage_history": expired_history,
                     "updated_at": now,
                 }
@@ -736,7 +816,7 @@ class ChangeWorkflowService:
                     "error_message": expired.error_message,
                     "stage_history": [e.model_dump(mode="json") for e in expired_history],
                 },
-                as_node="human_approval_gate",
+                as_node="rollback_canary" if has_canary else "human_approval_gate",
             )
             return expired
         return run

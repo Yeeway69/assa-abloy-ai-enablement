@@ -18,7 +18,7 @@
 - **Dependency supply-chain hygiene:** All dependencies are pinned in `uv.lock` (`--frozen` in Docker builds), explicitly excluding known late-2026 compromised/vulnerable releases (`litellm==1.112.2` excluding `1.107.0`; `langchain-core==1.9.1` past `CVE-2025-68664`; `langgraph==1.2.25`).
 
 ### Human Oversight
-- S1 high-risk production changes pause at a durable LangGraph `interrupt()` checkpoint until an identified human reviewer approves or rejects within the configured expiry window (`approval_timeout_seconds`).
+- S1 high-risk production changes pause at a durable LangGraph `interrupt()` checkpoint until an identified human reviewer approves or rejects within the configured expiry window (`approval_timeout_seconds`). Separation of duties is enforced deterministically: an approve decision where `reviewer` equals `requester` (trimmed, case-insensitive) is refused with HTTP `403` and the run stays `AWAITING_APPROVAL` (requester rejection/withdrawal is allowed). Whenever a deployed canary fails automated verification, is rejected by a reviewer, or expires without decision, the workflow records a compensating `canary_rollback` stage.
 - S2 never executes remediation automatically; every recommended action is presented for engineer review alongside separate observed evidence, inferred conclusions, confidence score, and unresolved questions.
 
 ---
@@ -37,7 +37,7 @@
 
 | Area | Assessment Implementation | Production Architecture Upgrade |
 |---|---|---|
-| **AuthN / AuthZ** | Open HTTPS demo endpoint | Microsoft Entra ID (OIDC) + RBAC (`requester`, `approver`, `sre_oncall`, `admin`) with four-eyes enforcement (requester ≠ approver) |
+| **AuthN / AuthZ** | Open HTTPS demo endpoint with app-level separation of duties (`requester != approver`, HTTP `403`) | Microsoft Entra ID (OIDC) + RBAC (`requester`, `approver`, `sre_oncall`, `admin`) binding caller identity cryptographically so separation of duties cannot be spoofed by request payload |
 | **Async Orchestration** | FastAPI request + LangGraph `interrupt()` | Decouple API ingress from worker pool via **Azure Service Bus** / **Durable Functions** so multi-minute rollouts and scheduled expiry sweeps run out-of-band |
 | **Network Isolation** | Public ingress + `sslmode=require` | VNet-integrated Container Apps Environment + PostgreSQL Private Endpoint + Key Vault Private Link + fixed egress IP allow-list |
 | **LiteLLM & Caching** | Embedded `ModelGateway` + in-memory cache | Dedicated **LiteLLM Proxy** service with Azure Cache for Redis (shared response cache + distributed rate limiting + per-team virtual keys & org spend ledger) |

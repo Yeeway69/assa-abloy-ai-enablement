@@ -167,7 +167,7 @@ class MultiScenarioFakeTransport:
         }
 
 
-def _client(tmp_path: Path) -> TestClient:
+def _client(tmp_path: Path, *, instance_name: str = "test-srv-1") -> TestClient:
     store = StateStore(f"sqlite:///{tmp_path / 'api.db'}")
     gateway = ModelGateway(
         config_path=Path("config/models.yaml"),
@@ -175,12 +175,12 @@ def _client(tmp_path: Path) -> TestClient:
         spend_cap_usd=15.0,
         completion_fn=MultiScenarioFakeTransport(),
     )
-    app = create_app(store=store, gateway=gateway)
+    app = create_app(store=store, gateway=gateway, instance_name=instance_name)
     return TestClient(app)
 
 
 def test_control_plane_ui_and_health(tmp_path: Path) -> None:
-    client = _client(tmp_path)
+    client = _client(tmp_path, instance_name="srv-health-1")
     ui = client.get("/")
     assert ui.status_code == 200
     assert "AccessCore" in ui.text
@@ -190,6 +190,8 @@ def test_control_plane_ui_and_health(tmp_path: Path) -> None:
     body = health.json()
     assert body["status"] == "ok"
     assert body["database_backend"] == "sqlite"
+    assert body["instance"] == "srv-health-1"
+    assert isinstance(body["started_at"], str) and len(body["started_at"]) >= 20
 
 
 def test_s1_http_lifecycle_approval_and_idempotency(tmp_path: Path) -> None:
@@ -264,3 +266,50 @@ def test_s2_http_investigation_and_telemetry_summary(tmp_path: Path) -> None:
     summary = telem.json()
     assert summary["total_calls"] >= 4
     assert summary["persisted_total_cost_usd"] > 0
+
+
+def test_s1_requester_cannot_self_approve_but_can_reject(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    req = {
+        "idempotency_key": "http-sod-001",
+        "title": "Update production JWT window",
+        "service": "access-policy",
+        "environment": "production",
+        "change_type": "access_policy",
+        "description": "Tighten JWT window for production gateway.",
+        "requester": "alice@accesscore.example",
+    }
+    res = client.post("/api/v1/workflows/changes", json=req)
+    assert res.status_code == 200
+    run_id = res.json()["run_id"]
+    assert res.json()["status"] == "AWAITING_APPROVAL"
+
+    # Self-approval (case-insensitive & whitespace-trimmed) -> HTTP 403, stays AWAITING_APPROVAL
+    res_self = client.post(
+        f"/api/v1/workflows/changes/{run_id}/decision",
+        json={
+            "decision": "approve",
+            "reviewer": "  ALICE@AccessCore.Example ",
+            "comment": "LGTM",
+        },
+    )
+    assert res_self.status_code == 403
+    assert "cannot approve their own change" in res_self.json()["detail"].lower()
+
+    still_waiting = client.get(f"/api/v1/workflows/changes/{run_id}")
+    assert still_waiting.status_code == 200
+    assert still_waiting.json()["status"] == "AWAITING_APPROVAL"
+
+    # Requester rejecting their own change is allowed -> REJECTED + canary_rollback
+    res_rej = client.post(
+        f"/api/v1/workflows/changes/{run_id}/decision",
+        json={
+            "decision": "reject",
+            "reviewer": "alice@accesscore.example",
+            "comment": "Withdrawing change",
+        },
+    )
+    assert res_rej.status_code == 200
+    body = res_rej.json()
+    assert body["status"] == "REJECTED"
+    assert any(e["stage"] == "canary_rollback" for e in body["stage_history"])

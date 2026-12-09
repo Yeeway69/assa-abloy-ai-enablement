@@ -69,20 +69,23 @@ flowchart TD
     CLS --> POL{"Deterministic\nPolicy Engine\n(AI cannot bypass)"}
     POL -->|"Prohibited marker\n(e.g. DROP TABLE)"| BLK["Terminal: REJECTED\n(pre-rollout block)"]
     POL -->|"Allowed\n(risk floor & approval flag set)"| ROLL["Bounded-Retry Canary Rollout Tool\n(max 3 attempts,\nexponential backoff)"]
-    ROLL -->|"Retries Exhausted"| FAIL["Terminal: FAILED\n(error + attempt audit)"]
-    ROLL -->|"Canary Healthy"| VER{"Deterministic\nCanary Verification\n(Latency SLO, Error Rate)"}
-    VER -->|"Check Failed"| FAIL
+    ROLL -->|"Retries Exhausted"| FAIL["Terminal: FAILED\n(retries exhausted;\nno canary deployed)"]
+    ROLL -->|"Canary Deployed"| VER{"Deterministic\nCanary Verification\n(Latency SLO, Error Rate,\nAccess-Grant Parity)"}
+    VER -->|"Check Failed"| RBV["Canary Rollback\n(canary_rollback)"]
+    RBV --> FAILV["Terminal: FAILED\n(verification failed)"]
     VER -->|"Low/Med Auto-Eligible"| FIN["Finalize Promotion\nTerminal: COMPLETED"]
     VER -->|"Approval Required"| INT["LangGraph interrupt()\nPersisted Checkpoint\nStatus: AWAITING_APPROVAL\n(Auto-expires on read across\nDB + LangGraph checkpointer)"]
-    INT -->|"POST /decision\nCommand(resume=...)"| EXP{"Deterministic\nTimeout Check\nnow > expires_at?"}
-    EXP -->|"Expired"| EXPR["Terminal: EXPIRED"]
-    EXP -->|"Reviewer Rejected"| REJ["Terminal: REJECTED"]
+    INT -->|"POST /decision\n(approve by requester -> HTTP 403,\nstays AWAITING_APPROVAL)"| EXP{"Deterministic\nTimeout & Decision Check\nnow > expires_at?"}
+    EXP -->|"Expired"| RBE["Canary Rollback\n(canary_rollback)"]
+    RBE --> EXPR["Terminal: EXPIRED"]
+    EXP -->|"Reviewer Rejected"| RBR["Canary Rollback\n(canary_rollback)"]
+    RBR --> REJ["Terminal: REJECTED"]
     EXP -->|"Reviewer Approved"| FIN
 ```
 
 **Why this separation matters:**
 - **Probabilistic AI adds value** by summarizing arbitrary free-text change descriptions, estimating blast radius, and separating benign non-tier-0 production changes (`S1-13`) from subtle breaking, data-loss, or security regressions (`S1-12`, `S1-14`, `S1-15`) that do not trip static tier-0 rules.
-- **Deterministic code owns safety and reliability:** idempotency, tier-0 production approval floors, prohibited-operation blocks, bounded retries, canary SLO checks, approval expiry timestamps, and checkpoint durability.
+- **Deterministic code owns safety and reliability:** idempotency, tier-0 production approval floors, prohibited-operation blocks, bounded retries, canary SLO checks, compensating `canary_rollback` on post-canary failure/rejection/expiry, separation-of-duties approval enforcement (`requester != approver`), approval expiry timestamps, and checkpoint durability.
 
 ---
 
