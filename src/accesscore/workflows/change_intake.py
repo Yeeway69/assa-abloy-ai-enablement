@@ -26,6 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from accesscore.gateway import ModelGateway
+from accesscore.observability import emit_trace
 from accesscore.persistence import StateStore
 from accesscore.schemas import (
     ChangeRequest,
@@ -254,6 +255,19 @@ class ChangeWorkflowService:
     def _now(self) -> datetime:
         return self._clock()
 
+    def _trace(
+        self, event: str, *, run_id: str, level: int = logging.INFO, **fields: Any
+    ) -> None:
+        emit_trace(
+            logger,
+            event,
+            run_id=run_id,
+            level=level,
+            sink=self.store.record_execution_log,
+            instance=self.instance_name,
+            **fields,
+        )
+
     def _event(self, stage: str, status: str, detail: str) -> dict[str, Any]:
         return StageEvent(
             stage=stage,
@@ -287,9 +301,19 @@ class ChangeWorkflowService:
                 run_id=state["run_id"],
                 scenario="s1_workflow",
                 profile=state.get("profile"),
+                log_sink=self.store.record_execution_log,
             )
             classification = RiskClassification.model_validate(parsed)
             self.store.record_llm_usage(usage)
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                stage="ai_classification",
+                status="completed",
+                ai_risk=classification.risk_level,
+                ai_auto_approve=classification.ai_suggests_auto_approve,
+                model=usage.litellm_model,
+            )
             history = list(state.get("stage_history", []))
             history.append(
                 self._event(
@@ -315,6 +339,16 @@ class ChangeWorkflowService:
             decision = evaluate_deterministic_policy(req, classification)
             history = list(state.get("stage_history", []))
             if decision.blocked:
+                self._trace(
+                    "s1_stage",
+                    run_id=state["run_id"],
+                    level=logging.WARNING,
+                    stage="deterministic_policy",
+                    status="rejected",
+                    blocked=True,
+                    effective_risk=decision.effective_risk,
+                    ai_overridden=decision.ai_overridden,
+                )
                 history.append(
                     self._event("deterministic_policy", "rejected", "; ".join(decision.reasons))
                 )
@@ -325,6 +359,15 @@ class ChangeWorkflowService:
                     "error_message": "; ".join(decision.reasons),
                     "stage_history": history,
                 }
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                stage="deterministic_policy",
+                status="completed",
+                effective_risk=decision.effective_risk,
+                requires_approval=decision.requires_human_approval,
+                ai_overridden=decision.ai_overridden,
+            )
             history.append(
                 self._event(
                     "deterministic_policy",
@@ -351,6 +394,15 @@ class ChangeWorkflowService:
                 attempts = attempt
                 try:
                     output = self.rollout_runner(req, attempt)
+                    self._trace(
+                        "s1_stage",
+                        run_id=state["run_id"],
+                        stage="canary_rollout",
+                        status="completed",
+                        attempt=f"{attempt}/{self.max_rollout_retries}",
+                        canary_id=output.get("canary_id"),
+                        canary_status=output.get("status"),
+                    )
                     history.append(
                         self._event(
                             "canary_rollout",
@@ -366,10 +418,20 @@ class ChangeWorkflowService:
                     }
                 except TransientRolloutError as exc:
                     last_error = str(exc)
+                    attempt_status = "retried" if attempt < self.max_rollout_retries else "failed"
+                    self._trace(
+                        "s1_stage",
+                        run_id=state["run_id"],
+                        level=logging.WARNING,
+                        stage="canary_rollout",
+                        status=attempt_status,
+                        attempt=f"{attempt}/{self.max_rollout_retries}",
+                        reason="http_503",
+                    )
                     history.append(
                         self._event(
                             "canary_rollout",
-                            "retried" if attempt < self.max_rollout_retries else "failed",
+                            attempt_status,
                             f"Attempt {attempt}/{self.max_rollout_retries} failed: {last_error}",
                         )
                     )
@@ -409,6 +471,14 @@ class ChangeWorkflowService:
             history = list(state.get("stage_history", []))
             if not all_passed:
                 failed_checks = ", ".join(c["check"] for c in checks if not c["passed"])
+                self._trace(
+                    "s1_stage",
+                    run_id=state["run_id"],
+                    level=logging.WARNING,
+                    stage="automated_verification",
+                    status="failed",
+                    failed_checks=[c["check"] for c in checks if not c["passed"]],
+                )
                 history.append(
                     self._event(
                         "automated_verification",
@@ -422,6 +492,13 @@ class ChangeWorkflowService:
                     "error_message": "Automated canary verification failed; canary rolled back",
                     "stage_history": history,
                 }
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                stage="automated_verification",
+                status="completed",
+                passed_checks=len(checks),
+            )
             history.append(
                 self._event(
                     "automated_verification",
@@ -437,6 +514,13 @@ class ChangeWorkflowService:
                 expires_at = self._now() + timedelta(seconds=req.approval_timeout_seconds)
                 next_updates["status"] = "AWAITING_APPROVAL"
                 next_updates["approval_expires_at"] = expires_at.isoformat()
+                self._trace(
+                    "s1_stage",
+                    run_id=state["run_id"],
+                    stage="human_approval",
+                    status="waiting",
+                    expires_at=expires_at.isoformat(),
+                )
                 history.append(
                     self._event(
                         "human_approval",
@@ -460,6 +544,14 @@ class ChangeWorkflowService:
             if expires_raw:
                 expires_at = datetime.fromisoformat(expires_raw)
                 if self._now() > expires_at:
+                    self._trace(
+                        "s1_stage",
+                        run_id=state["run_id"],
+                        level=logging.WARNING,
+                        stage="human_approval",
+                        status="expired",
+                        reviewer=decision.reviewer,
+                    )
                     history.append(
                         self._event(
                             "human_approval",
@@ -476,6 +568,14 @@ class ChangeWorkflowService:
                     }
 
             if decision.decision == "reject":
+                self._trace(
+                    "s1_stage",
+                    run_id=state["run_id"],
+                    level=logging.WARNING,
+                    stage="human_approval",
+                    status="rejected",
+                    reviewer=decision.reviewer,
+                )
                 history.append(
                     self._event(
                         "human_approval",
@@ -489,6 +589,14 @@ class ChangeWorkflowService:
                     "review_comment": decision.comment,
                     "stage_history": history,
                 }
+
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                stage="human_approval",
+                status="completed",
+                reviewer=decision.reviewer,
+            )
 
             history.append(
                 self._event(
@@ -508,6 +616,15 @@ class ChangeWorkflowService:
             rollout_output = state.get("rollout_output")
             if not rollout_output:
                 return {}
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                level=logging.WARNING,
+                stage="canary_rollback",
+                status="completed",
+                canary_id=rollout_output.get("canary_id"),
+                trigger_status=state.get("status"),
+            )
             history = list(state.get("stage_history", []))
             history.append(
                 self._event(
@@ -519,6 +636,12 @@ class ChangeWorkflowService:
             return {"stage_history": history}
 
         def finalize_rollout(state: ChangeGraphState) -> ChangeGraphState:
+            self._trace(
+                "s1_stage",
+                run_id=state["run_id"],
+                stage="final_promotion",
+                status="completed",
+            )
             history = list(state.get("stage_history", []))
             history.append(
                 self._event(
@@ -631,10 +754,11 @@ class ChangeWorkflowService:
         """Persist an initial PENDING run (or return existing idempotent run) for async execution."""
         existing = self.store.get_workflow_by_idempotency_key(req.idempotency_key)
         if existing is not None:
-            logger.info(
-                "s1_idempotency_hit run_id=%s key=%s",
-                existing.run_id,
-                req.idempotency_key,
+            self._trace(
+                "s1_idempotency_hit",
+                run_id=existing.run_id,
+                idempotency_key=req.idempotency_key,
+                existing_status=existing.status,
             )
             return existing.model_copy(update={"duplicate_of_existing": True}), True
 
@@ -658,6 +782,15 @@ class ChangeWorkflowService:
             updated_at=created_at,
         )
         self.store.save_workflow_run(pending)
+        self._trace(
+            "s1_run_accepted",
+            run_id=run_id,
+            idempotency_key=req.idempotency_key,
+            service=req.service,
+            environment=req.environment,
+            change_type=req.change_type,
+            requester=req.requester,
+        )
         return pending, False
 
     def execute_enqueued(
@@ -692,6 +825,14 @@ class ChangeWorkflowService:
             "rollout_attempts": 0,
         }
         config = {"configurable": {"thread_id": run_id}}
+        started_perf = time.perf_counter()
+        self._trace(
+            "s1_run_started",
+            run_id=run_id,
+            profile=profile or self.gateway.profile_name,
+            service=req.service,
+            environment=req.environment,
+        )
         try:
             # Stream node updates so async pollers observe each completed stage in real time.
             last_state: dict[str, Any] = dict(initial_state)
@@ -705,9 +846,25 @@ class ChangeWorkflowService:
                 self.store.save_workflow_run(snap_run)
             final_run = self._state_to_run(last_state, req, created_at=existing.created_at)
             self.store.save_workflow_run(final_run)
+            self._trace(
+                "s1_run_finished",
+                run_id=run_id,
+                status=final_run.status,
+                stages=len(final_run.stage_history),
+                rollout_attempts=final_run.rollout_attempts,
+                llm_calls=len(final_run.llm_usage),
+                cost_usd=round(sum(u.estimated_cost_usd for u in final_run.llm_usage), 6),
+                duration_ms=round((time.perf_counter() - started_perf) * 1000.0, 1),
+            )
             return final_run
         except Exception as exc:  # noqa: BLE001
-            logger.exception("s1_async_execution_error run_id=%s err=%s", run_id, exc)
+            self._trace(
+                "s1_execution_error",
+                run_id=run_id,
+                level=logging.ERROR,
+                err=type(exc).__name__,
+                detail=str(exc),
+            )
             failed_history = list(existing.stage_history) + [
                 StageEvent(
                     stage="workflow_runtime",
@@ -748,10 +905,23 @@ class ChangeWorkflowService:
             decision.decision == "approve"
             and decision.reviewer.strip().lower() == existing.request.requester.strip().lower()
         ):
+            self._trace(
+                "s1_self_approval_forbidden",
+                run_id=run_id,
+                level=logging.WARNING,
+                requester=existing.request.requester,
+                reviewer=decision.reviewer,
+            )
             raise SelfApprovalForbiddenError(
                 f"Requester '{existing.request.requester}' cannot approve their own change. "
                 "Run remains AWAITING_APPROVAL."
             )
+        self._trace(
+            "s1_checkpoint_resumed",
+            run_id=run_id,
+            decision=decision.decision,
+            reviewer=decision.reviewer,
+        )
         config = {"configurable": {"thread_id": run_id}}
         resumed_state = self._graph.invoke(
             Command(resume=decision.model_dump(mode="json")),
@@ -759,6 +929,14 @@ class ChangeWorkflowService:
         )
         run = self._state_to_run(resumed_state, existing.request, created_at=existing.created_at)
         self.store.save_workflow_run(run)
+        self._trace(
+            "s1_run_finished",
+            run_id=run_id,
+            status=run.status,
+            stages=len(run.stage_history),
+            llm_calls=len(run.llm_usage),
+            resumed=True,
+        )
         return run
 
     def expire_if_overdue(self, run: WorkflowRun) -> WorkflowRun:
@@ -817,6 +995,12 @@ class ChangeWorkflowService:
                     "stage_history": [e.model_dump(mode="json") for e in expired_history],
                 },
                 as_node="rollback_canary" if has_canary else "human_approval_gate",
+            )
+            self._trace(
+                "s1_approval_expired_on_read",
+                run_id=run.run_id,
+                level=logging.WARNING,
+                canary_rolled_back=has_canary,
             )
             return expired
         return run

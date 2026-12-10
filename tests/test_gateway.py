@@ -142,3 +142,79 @@ def test_app_startup_hydrates_cumulative_spend_cap_from_database(tmp_path: Path)
             messages=[{"role": "user", "content": "Triggers spend guard"}],
         )
     app.state.store.close()
+
+
+def test_postgres_state_store_uses_separate_keepalive_connection_pools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_pools: list[dict[str, Any]] = []
+    executed_sql: list[str] = []
+
+    class FakeCursor:
+        def __enter__(self) -> FakeCursor:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+        def execute(self, sql: str, _params: Any = None) -> None:
+            executed_sql.append(sql)
+
+        def fetchone(self) -> None:
+            return None
+
+        def fetchall(self) -> list[Any]:
+            return []
+
+    class FakeConn:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+    class FakeConnCtx:
+        def __enter__(self) -> FakeConn:
+            return FakeConn()
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+    class FakePool:
+        check_connection = object()
+
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+            self.closed = False
+            created_pools.append(kwargs)
+
+        def connection(self) -> FakeConnCtx:
+            return FakeConnCtx()
+
+        def close(self) -> None:
+            self.closed = True
+
+    class FakePostgresSaver:
+        def __init__(self, pool: Any) -> None:
+            self.pool = pool
+            self.setup_called = False
+
+        def setup(self) -> None:
+            self.setup_called = True
+
+    import langgraph.checkpoint.postgres as pg_ckpt
+    import psycopg_pool
+
+    monkeypatch.setattr(psycopg_pool, "ConnectionPool", FakePool)
+    monkeypatch.setattr(pg_ckpt, "PostgresSaver", FakePostgresSaver)
+
+    store = StateStore("postgresql://user:pass@localhost:5432/accesscore?sslmode=require")
+    assert store.backend == "postgres"
+    assert len(created_pools) == 2
+    assert store._pool is not store._ckpt_pool
+    assert store.checkpointer.pool is store._ckpt_pool
+    assert store.checkpointer.setup_called is True
+    for pool_cfg in created_pools:
+        assert pool_cfg["check"] is FakePool.check_connection
+        assert pool_cfg["kwargs"]["keepalives"] == 1
+        assert pool_cfg["kwargs"]["keepalives_idle"] == 60
+    assert any("CREATE TABLE IF NOT EXISTS execution_logs" in s for s in executed_sql)
+    store.close()
+    assert store._pool is None and store._ckpt_pool is None

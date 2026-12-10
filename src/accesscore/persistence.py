@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +23,11 @@ from accesscore.schemas import IncidentReport, LLMUsageRecord, WorkflowRun
 class StateStore:
     """Dual-backend store (SQLite default, PostgreSQL when DATABASE_URL is postgres).
 
-    Uses dedicated connections for application tables vs. LangGraph checkpoints
-    (plus a thread lock on app-table access) so LangGraph's internal checkpointer
-    transactions never race with node-side telemetry writes.
+    Uses dedicated connections/pools for application tables vs. LangGraph checkpoints
+    (plus a thread lock on SQLite app-table access) so LangGraph's internal checkpointer
+    transactions never race with node-side telemetry writes. On PostgreSQL, uses
+    `psycopg_pool.ConnectionPool` with TCP keepalives and connection health checks
+    so idle connections survive Azure idle timeouts cleanly.
     """
 
     def __init__(self, database_url: str = "sqlite:///./data/accesscore.db") -> None:
@@ -31,6 +36,8 @@ class StateStore:
         self._lock = threading.RLock()
         self._conn: Any = None
         self._ckpt_conn: Any = None
+        self._pool: Any = None
+        self._ckpt_pool: Any = None
         self.checkpointer: Any = None
         self._init_backend()
         self._ensure_tables()
@@ -56,16 +63,51 @@ class StateStore:
             self.checkpointer = SqliteSaver(self._ckpt_conn)
             self.checkpointer.setup()
         else:
-            import psycopg
             from langgraph.checkpoint.postgres import PostgresSaver
             from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
 
-            self._conn = psycopg.connect(self.database_url, autocommit=True, row_factory=dict_row)
-            self._ckpt_conn = psycopg.connect(
-                self.database_url, autocommit=True, row_factory=dict_row
+            conn_kwargs = {
+                "autocommit": True,
+                "row_factory": dict_row,
+                "keepalives": 1,
+                "keepalives_idle": 60,
+                "keepalives_interval": 15,
+                "keepalives_count": 4,
+            }
+            self._pool = ConnectionPool(
+                conninfo=self.database_url,
+                min_size=1,
+                max_size=5,
+                kwargs=conn_kwargs,
+                check=ConnectionPool.check_connection,
+                open=True,
             )
-            self.checkpointer = PostgresSaver(self._ckpt_conn)
+            self._ckpt_pool = ConnectionPool(
+                conninfo=self.database_url,
+                min_size=1,
+                max_size=5,
+                kwargs=conn_kwargs,
+                check=ConnectionPool.check_connection,
+                open=True,
+            )
+            self.checkpointer = PostgresSaver(self._ckpt_pool)
             self.checkpointer.setup()
+
+    @contextmanager
+    def _app_cursor(self, *, write: bool = False) -> Iterator[Any]:
+        if self.backend == "sqlite":
+            with self._lock:
+                cur = self._conn.cursor()
+                try:
+                    yield cur
+                    if write:
+                        self._conn.commit()
+                finally:
+                    cur.close()
+        else:
+            with self._pool.connection() as conn, conn.cursor() as cur:
+                yield cur
 
     def _ph(self) -> str:
         return "%s" if self.backend == "postgres" else "?"
@@ -109,13 +151,27 @@ class StateStore:
             updated_at TEXT NOT NULL
         );
         """
-        cur = self._conn.cursor()
-        cur.execute(ddl_workflow)
-        cur.execute(ddl_usage)
-        cur.execute(ddl_incidents)
-        if self.backend == "sqlite":
-            self._conn.commit()
-        cur.close()
+        ddl_logs = """
+        CREATE TABLE IF NOT EXISTS execution_logs (
+            log_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            level TEXT NOT NULL,
+            logger TEXT NOT NULL,
+            event TEXT NOT NULL,
+            message TEXT NOT NULL
+        );
+        """
+        ddl_logs_idx = """
+        CREATE INDEX IF NOT EXISTS idx_execution_logs_run_ts
+        ON execution_logs (run_id, timestamp);
+        """
+        with self._app_cursor(write=True) as cur:
+            cur.execute(ddl_workflow)
+            cur.execute(ddl_usage)
+            cur.execute(ddl_incidents)
+            cur.execute(ddl_logs)
+            cur.execute(ddl_logs_idx)
 
     def save_workflow_run(self, run: WorkflowRun) -> None:
         p = self._ph()
@@ -127,8 +183,7 @@ class StateStore:
             payload_json = excluded.payload_json,
             updated_at = excluded.updated_at
         """
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor(write=True) as cur:
             cur.execute(
                 sql,
                 (
@@ -140,45 +195,36 @@ class StateStore:
                     run.updated_at.isoformat(),
                 ),
             )
-            if self.backend == "sqlite":
-                self._conn.commit()
-            cur.close()
 
     def get_workflow_run(self, run_id: str) -> WorkflowRun | None:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(f"SELECT payload_json FROM workflow_runs WHERE run_id = {p}", (run_id,))
             row = cur.fetchone()
-            cur.close()
         if not row:
             return None
         return WorkflowRun.model_validate_json(row["payload_json"])
 
     def get_workflow_by_idempotency_key(self, idempotency_key: str) -> WorkflowRun | None:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(
                 f"SELECT payload_json FROM workflow_runs WHERE idempotency_key = {p}",
                 (idempotency_key,),
             )
             row = cur.fetchone()
-            cur.close()
         if not row:
             return None
         return WorkflowRun.model_validate_json(row["payload_json"])
 
     def list_workflow_runs(self, limit: int = 50) -> list[WorkflowRun]:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(
                 f"SELECT payload_json FROM workflow_runs ORDER BY created_at DESC LIMIT {p}",
                 (limit,),
             )
             rows = cur.fetchall()
-            cur.close()
         return [WorkflowRun.model_validate_json(r["payload_json"]) for r in rows]
 
     def save_incident_report(self, report: IncidentReport) -> None:
@@ -191,8 +237,7 @@ class StateStore:
             payload_json = excluded.payload_json,
             updated_at = excluded.updated_at
         """
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor(write=True) as cur:
             cur.execute(
                 sql,
                 (
@@ -204,31 +249,24 @@ class StateStore:
                     report.updated_at.isoformat(),
                 ),
             )
-            if self.backend == "sqlite":
-                self._conn.commit()
-            cur.close()
 
     def get_incident_report(self, run_id: str) -> IncidentReport | None:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(f"SELECT payload_json FROM incident_runs WHERE run_id = {p}", (run_id,))
             row = cur.fetchone()
-            cur.close()
         if not row:
             return None
         return IncidentReport.model_validate_json(row["payload_json"])
 
     def list_incident_reports(self, limit: int = 50) -> list[IncidentReport]:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(
                 f"SELECT payload_json FROM incident_runs ORDER BY created_at DESC LIMIT {p}",
                 (limit,),
             )
             rows = cur.fetchall()
-            cur.close()
         return [IncidentReport.model_validate_json(r["payload_json"]) for r in rows]
 
     def record_llm_usage(self, usage: LLMUsageRecord) -> None:
@@ -241,8 +279,7 @@ class StateStore:
         ) VALUES ({', '.join([p] * 14)})
         ON CONFLICT(call_id) DO NOTHING
         """
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor(write=True) as cur:
             cur.execute(
                 sql,
                 (
@@ -262,20 +299,15 @@ class StateStore:
                     usage.timestamp.isoformat(),
                 ),
             )
-            if self.backend == "sqlite":
-                self._conn.commit()
-            cur.close()
 
     def list_llm_usage(self, limit: int = 200) -> list[LLMUsageRecord]:
         p = self._ph()
-        with self._lock:
-            cur = self._conn.cursor()
+        with self._app_cursor() as cur:
             cur.execute(
                 f"SELECT * FROM llm_usage ORDER BY timestamp DESC LIMIT {p}",
                 (limit,),
             )
             rows = cur.fetchall()
-            cur.close()
         return [
             LLMUsageRecord(
                 call_id=r["call_id"],
@@ -296,6 +328,59 @@ class StateStore:
             for r in rows
         ]
 
+    def record_execution_log(self, entry: dict[str, Any]) -> None:
+        p = self._ph()
+        log_id = str(entry.get("log_id") or f"log-{uuid.uuid4().hex[:12]}")
+        sql = f"""
+        INSERT INTO execution_logs (log_id, run_id, timestamp, level, logger, event, message)
+        VALUES ({p}, {p}, {p}, {p}, {p}, {p}, {p})
+        ON CONFLICT(log_id) DO NOTHING
+        """
+        with self._app_cursor(write=True) as cur:
+            cur.execute(
+                sql,
+                (
+                    log_id,
+                    str(entry["run_id"]),
+                    str(entry["timestamp"]),
+                    str(entry["level"]),
+                    str(entry["logger"]),
+                    str(entry["event"]),
+                    str(entry["message"]),
+                ),
+            )
+
+    def list_execution_logs(
+        self, *, run_id: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        p = self._ph()
+        with self._app_cursor() as cur:
+            if run_id:
+                cur.execute(
+                    f"SELECT log_id, run_id, timestamp, level, logger, event, message "
+                    f"FROM execution_logs WHERE run_id = {p} ORDER BY timestamp ASC LIMIT {p}",
+                    (run_id, limit),
+                )
+            else:
+                cur.execute(
+                    f"SELECT log_id, run_id, timestamp, level, logger, event, message "
+                    f"FROM execution_logs ORDER BY timestamp DESC LIMIT {p}",
+                    (limit,),
+                )
+            rows = cur.fetchall()
+        return [
+            {
+                "log_id": r["log_id"],
+                "run_id": r["run_id"],
+                "timestamp": r["timestamp"],
+                "level": r["level"],
+                "logger": r["logger"],
+                "event": r["event"],
+                "message": r["message"],
+            }
+            for r in rows
+        ]
+
     def close(self) -> None:
         with self._lock:
             if self._ckpt_conn is not None and self._ckpt_conn is not self._conn:
@@ -304,3 +389,9 @@ class StateStore:
             if self._conn is not None:
                 self._conn.close()
                 self._conn = None
+            if self._ckpt_pool is not None:
+                self._ckpt_pool.close()
+                self._ckpt_pool = None
+            if self._pool is not None:
+                self._pool.close()
+                self._pool = None

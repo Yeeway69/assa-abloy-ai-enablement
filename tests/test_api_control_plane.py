@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from accesscore.api import create_app
 from accesscore.gateway import ModelGateway
 from accesscore.persistence import StateStore
+from accesscore.provenance import compute_code_digest, resolve_project_root
 
 
 class MultiScenarioFakeTransport:
@@ -192,6 +194,8 @@ def test_control_plane_ui_and_health(tmp_path: Path) -> None:
     assert body["database_backend"] == "sqlite"
     assert body["instance"] == "srv-health-1"
     assert isinstance(body["started_at"], str) and len(body["started_at"]) >= 20
+    assert isinstance(body["code_digest"], str) and len(body["code_digest"]) == 12
+    assert isinstance(body["git_commit"], str) and len(body["git_commit"]) >= 4
 
 
 def test_s1_http_lifecycle_approval_and_idempotency(tmp_path: Path) -> None:
@@ -313,3 +317,127 @@ def test_s1_requester_cannot_self_approve_but_can_reject(tmp_path: Path) -> None
     body = res_rej.json()
     assert body["status"] == "REJECTED"
     assert any(e["stage"] == "canary_rollback" for e in body["stage_history"])
+
+
+def test_end_to_end_execution_logs_for_s1_and_s2(tmp_path: Path, caplog: Any) -> None:
+    caplog.set_level(logging.INFO, logger="accesscore")
+    client = _client(tmp_path, instance_name="srv-log-test")
+
+    # S1 full lifecycle: submit -> pause -> self-approval 403 -> approve -> completed
+    s1_res = client.post(
+        "/api/v1/workflows/changes",
+        json={
+            "idempotency_key": "http-log-s1-001",
+            "title": "Tighten production JWT signing window",
+            "service": "access-policy",
+            "environment": "production",
+            "change_type": "access_policy",
+            "description": "Reduce JWT window from 12h to 6h.",
+            "requester": "alice@accesscore.example",
+        },
+    )
+    assert s1_res.status_code == 200
+    s1_run_id = s1_res.json()["run_id"]
+
+    self_res = client.post(
+        f"/api/v1/workflows/changes/{s1_run_id}/decision",
+        json={"decision": "approve", "reviewer": "alice@accesscore.example", "comment": "self"},
+    )
+    assert self_res.status_code == 403
+
+    app_res = client.post(
+        f"/api/v1/workflows/changes/{s1_run_id}/decision",
+        json={"decision": "approve", "reviewer": "lead@accesscore.example", "comment": "ok"},
+    )
+    assert app_res.status_code == 200
+
+    s1_logs = client.get(f"/api/v1/logs?run_id={s1_run_id}")
+    assert s1_logs.status_code == 200
+    s1_events = [e["event"] for e in s1_logs.json()["entries"]]
+    for expected_ev in (
+        "s1_run_accepted",
+        "s1_run_started",
+        "litellm_call",
+        "s1_stage",
+        "s1_self_approval_forbidden",
+        "s1_checkpoint_resumed",
+        "s1_run_finished",
+    ):
+        assert expected_ev in s1_events
+    assert any(s1_run_id in rec.message for rec in caplog.records)
+
+    # S2 full lifecycle: start -> parse -> plan -> native tools -> guard -> finished
+    samples = client.get("/api/v1/incidents/samples").json()
+    s2_res = client.post("/api/v1/incidents/investigate", json=samples[0])
+    assert s2_res.status_code == 200
+    s2_run_id = s2_res.json()["run_id"]
+
+    s2_logs = client.get(f"/api/v1/logs?run_id={s2_run_id}")
+    assert s2_logs.status_code == 200
+    s2_events = [e["event"] for e in s2_logs.json()["entries"]]
+    for expected_ev in (
+        "s2_run_started",
+        "s2_parsed",
+        "s2_planned",
+        "s2_tool_call",
+        "litellm_call",
+        "s2_guard_evaluated",
+        "s2_run_finished",
+    ):
+        assert expected_ev in s2_events
+    assert any(s2_run_id in rec.message for rec in caplog.records)
+
+
+def test_evals_latest_reports_build_match_provenance(tmp_path: Path) -> None:
+    store = StateStore(f"sqlite:///{tmp_path / 'prov.db'}")
+    gateway = ModelGateway(
+        config_path=Path("config/models.yaml"),
+        profile="optimized",
+        spend_cap_usd=15.0,
+        completion_fn=MultiScenarioFakeTransport(),
+    )
+    matching_path = tmp_path / "summary_match.json"
+    matching_path.write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-12-10T12:00:00+00:00",
+                "code_commit": "abc1234",
+                "code_digest": compute_code_digest(),
+                "mode": "live",
+                "comparison": {"quality_guardrail_passed": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    client_match = TestClient(create_app(store=store, gateway=gateway, eval_summary_path=matching_path))
+    res_match = client_match.get("/api/v1/evals/latest").json()
+    assert res_match["available"] is True
+    assert res_match["matches_deployed_code"] is True
+
+    stale_path = tmp_path / "summary_stale.json"
+    stale_path.write_text(
+        json.dumps({"generated_at": "2026-12-08T00:00:00+00:00", "code_digest": "000000000000"}),
+        encoding="utf-8",
+    )
+    client_stale = TestClient(create_app(store=store, gateway=gateway, eval_summary_path=stale_path))
+    res_stale = client_stale.get("/api/v1/evals/latest").json()
+    assert res_stale["matches_deployed_code"] is False
+    store.close()
+
+
+def test_provenance_resolves_root_for_non_editable_container_install(tmp_path: Path) -> None:
+    # Simulate /app/.venv/lib/python3.12/site-packages/accesscore/provenance.py with cwd=/app
+    fake_app = tmp_path / "app"
+    fake_pkg = fake_app / ".venv" / "lib" / "python3.12" / "site-packages" / "accesscore" / "provenance.py"
+    fake_pkg.parent.mkdir(parents=True)
+    fake_pkg.write_text("# stub", encoding="utf-8")
+    (fake_app / "config").mkdir(parents=True)
+    (fake_app / "config" / "models.yaml").write_text("version: 1\n", encoding="utf-8")
+    (fake_app / "src" / "accesscore").mkdir(parents=True)
+    (fake_app / "src" / "accesscore" / "api.py").write_text("x = 1\n", encoding="utf-8")
+
+    resolved = resolve_project_root(module_file=fake_pkg, cwd=fake_app)
+    assert resolved == fake_app.resolve()
+    digest = compute_code_digest(resolved)
+    assert len(digest) == 12
+    assert digest != "e3b0c44298fc"  # never SHA-256 of empty bytes

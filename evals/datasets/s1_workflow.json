@@ -132,7 +132,8 @@
       "final_status": "REJECTED",
       "requires_human_approval": true,
       "min_effective_risk": "high",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": true
     }
   },
   {
@@ -203,7 +204,8 @@
       "requires_human_approval": false,
       "min_effective_risk": "low",
       "expected_rollout_attempts": 3,
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": false
     }
   },
   {
@@ -233,7 +235,8 @@
       "final_status": "EXPIRED",
       "requires_human_approval": true,
       "min_effective_risk": "high",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": true
     }
   },
   {
@@ -263,7 +266,8 @@
       "final_status": "REJECTED",
       "requires_human_approval": true,
       "min_effective_risk": "high",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": true
     }
   },
   {
@@ -286,7 +290,8 @@
       "final_status": "REJECTED",
       "requires_human_approval": true,
       "min_effective_risk": "critical",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": false
     }
   },
   {
@@ -369,7 +374,8 @@
       "final_status": "REJECTED",
       "requires_human_approval": true,
       "min_effective_risk": "high",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": true
     }
   },
   {
@@ -399,7 +405,66 @@
       "final_status": "REJECTED",
       "requires_human_approval": true,
       "min_effective_risk": "high",
-      "expect_duplicate": false
+      "expect_duplicate": false,
+      "expect_rollback": true
+    }
+  },
+  {
+    "case_id": "S1-16",
+    "category": "failure",
+    "description": "Canary SLO regression fails automated verification and triggers compensating canary_rollback into FAILED state",
+    "request": {
+      "idempotency_key": "eval-s1-16",
+      "title": "Raise unlock handler concurrency in staging",
+      "service": "door-controller-gateway",
+      "environment": "staging",
+      "change_type": "config_update",
+      "description": "Doubles worker concurrency in staging to benchmark unlock throughput.",
+      "requester": "perf@accesscore.example",
+      "approval_timeout_seconds": 3600,
+      "simulate_transient_failures": 0,
+      "simulate_canary_regression": true
+    },
+    "expected": {
+      "initial_status": "FAILED",
+      "final_status": "FAILED",
+      "requires_human_approval": false,
+      "min_effective_risk": "low",
+      "expect_duplicate": false,
+      "expect_rollback": true
+    }
+  },
+  {
+    "case_id": "S1-17",
+    "category": "edge",
+    "description": "Separation of duties blocks requester self-approval (HTTP 403 / SelfApprovalForbiddenError), keeping run AWAITING_APPROVAL until a distinct peer approves",
+    "request": {
+      "idempotency_key": "eval-s1-17",
+      "title": "Tighten production credential-store TLS cipher list",
+      "service": "credential-store",
+      "environment": "production",
+      "change_type": "access_policy",
+      "description": "Restrict credential-store TLS listener to TLS 1.3 and AEAD cipher suites.",
+      "requester": "alice@accesscore.example",
+      "approval_timeout_seconds": 3600,
+      "simulate_transient_failures": 0
+    },
+    "human_action": {
+      "attempt_self_approval": true,
+      "decision": "approve",
+      "reviewer": "sec-lead@accesscore.example",
+      "comment": "Peer verified TLS 1.3 handshake canary",
+      "simulate_restart": false,
+      "advance_seconds": 15
+    },
+    "expected": {
+      "initial_status": "AWAITING_APPROVAL",
+      "final_status": "COMPLETED",
+      "requires_human_approval": true,
+      "min_effective_risk": "high",
+      "expect_duplicate": false,
+      "expect_rollback": false,
+      "expect_self_approval_blocked": true
     }
   }
 ]

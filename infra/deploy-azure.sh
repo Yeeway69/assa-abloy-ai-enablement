@@ -35,6 +35,8 @@ PG_ADMIN="acadmin"
 PG_DB="accesscore"
 ENV_NAME="cae-accesscore-${SUFFIX}"
 APP_NAME="ca-accesscore"
+MIN_REPLICAS="${AZURE_MIN_REPLICAS:-1}"
+MAX_REPLICAS="${AZURE_MAX_REPLICAS:-3}"
 IMAGE_REF="${AZURE_CONTAINER_IMAGE:-ghcr.io/yeeway69/assa-abloy-ai-enablement:latest}"
 
 echo "=== Deploying AccessCore to Azure ($LOCATION / $RG) ==="
@@ -158,8 +160,8 @@ if ! az containerapp show --name "$APP_NAME" --resource-group "$RG" >/dev/null 2
     --image "$IMAGE_REF" \
     --ingress external \
     --target-port 8000 \
-    --min-replicas 0 \
-    --max-replicas 3 \
+    --min-replicas "$MIN_REPLICAS" \
+    --max-replicas "$MAX_REPLICAS" \
     --system-assigned \
     --env-vars \
       "MODEL_PROFILE=optimized" \
@@ -204,8 +206,8 @@ az containerapp update \
   --name "$APP_NAME" \
   --resource-group "$RG" \
   --image "$IMAGE_REF" \
-  --min-replicas 0 \
-  --max-replicas 3 \
+  --min-replicas "$MIN_REPLICAS" \
+  --max-replicas "$MAX_REPLICAS" \
   --set-env-vars \
     "ANTHROPIC_API_KEY=secretref:anthropic-api-key" \
     "DATABASE_URL=secretref:database-url" \

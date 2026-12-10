@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any, TypedDict
@@ -24,6 +25,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from accesscore.gateway import ModelGateway
+from accesscore.observability import emit_trace
 from accesscore.persistence import StateStore
 from accesscore.schemas import (
     Hypothesis,
@@ -208,6 +210,18 @@ class IncidentInvestigationService:
         self.toolbox = toolbox or SyntheticEvidenceToolbox()
         self._graph = self._build_graph()
 
+    def _trace(
+        self, event: str, *, run_id: str, level: int = logging.INFO, **fields: Any
+    ) -> None:
+        emit_trace(
+            logger,
+            event,
+            run_id=run_id,
+            level=level,
+            sink=self.store.record_execution_log,
+            **fields,
+        )
+
     def _build_graph(self) -> Any:
         builder = StateGraph(IncidentGraphState)
 
@@ -226,9 +240,18 @@ class IncidentInvestigationService:
                 run_id=state["run_id"],
                 scenario="s2_incident",
                 profile=state.get("profile"),
+                log_sink=self.store.record_execution_log,
             )
             summary = IncidentSummary.model_validate(parsed)
             self.store.record_llm_usage(usage)
+            self._trace(
+                "s2_parsed",
+                run_id=state["run_id"],
+                incident_id=req.incident_id,
+                affected_service=summary.affected_service,
+                severity=summary.severity,
+                indicators=len(summary.error_indicators),
+            )
             usage_list = list(state.get("llm_usage", []))
             usage_list.append(usage.model_dump(mode="json"))
             return {
@@ -251,9 +274,17 @@ class IncidentInvestigationService:
                 run_id=state["run_id"],
                 scenario="s2_incident",
                 profile=state.get("profile"),
+                log_sink=self.store.record_execution_log,
             )
             plan = InvestigationPlan.model_validate(parsed)
             self.store.record_llm_usage(usage)
+            self._trace(
+                "s2_planned",
+                run_id=state["run_id"],
+                steps=len(plan.steps),
+                initial_tools=[t.tool for t in plan.initial_tools],
+                validation_tool=plan.validation_tool.tool if plan.validation_tool else "none",
+            )
             usage_list = list(state.get("llm_usage", []))
             usage_list.append(usage.model_dump(mode="json"))
             return {
@@ -311,6 +342,7 @@ class IncidentInvestigationService:
                     scenario="s2_incident",
                     profile=state.get("profile"),
                     tools=INVESTIGATION_TOOL_SCHEMAS,
+                    log_sink=self.store.record_execution_log,
                 )
                 self.store.record_llm_usage(resp.usage)
                 usage_list.append(resp.usage.model_dump(mode="json"))
@@ -347,6 +379,14 @@ class IncidentInvestigationService:
                     query_arg = args.get("query", req.title)
 
                     if tool_name not in TOOL_TO_SOURCE:
+                        self._trace(
+                            "s2_tool_rejected",
+                            run_id=state["run_id"],
+                            level=logging.WARNING,
+                            turn=turn,
+                            tool=tool_name,
+                            reason="not_allowlisted",
+                        )
                         tool_result: Any = {"error": f"Tool '{tool_name}' is not allow-listed (read-only only)."}
                     else:
                         hits = self.toolbox.execute_tool(tool_name, service=svc_arg, query=query_arg)
@@ -364,6 +404,18 @@ class IncidentInvestigationService:
                         if is_post_observation_validation:
                             validation_performed = True
                         sources.add(src)
+                        hit_ids = [h["evidence_id"] for h in hits]
+                        self._trace(
+                            "s2_tool_call",
+                            run_id=state["run_id"],
+                            turn=turn,
+                            phase=phase,
+                            invoked_by="llm_native_tool_call",
+                            tool=tool_name,
+                            service=svc_arg,
+                            hits=len(hits),
+                            evidence_ids=hit_ids,
+                        )
                         audit.append(
                             ToolAuditEntry(
                                 phase=phase,  # type: ignore[arg-type]
@@ -371,7 +423,7 @@ class IncidentInvestigationService:
                                 service=svc_arg,
                                 query=query_arg,
                                 hits_count=len(hits),
-                                evidence_ids=[h["evidence_id"] for h in hits],
+                                evidence_ids=hit_ids,
                                 invoked_by="llm_native_tool_call",
                             ).model_dump(mode="json")
                         )
@@ -437,6 +489,17 @@ class IncidentInvestigationService:
                 sources.add(src)
                 if len(sources) >= 2:
                     validation_performed = True
+                floor_hit_ids = [h["evidence_id"] for h in hits]
+                self._trace(
+                    "s2_tool_call",
+                    run_id=state["run_id"],
+                    phase="cross_source_validation",
+                    invoked_by="deterministic_coverage_floor",
+                    tool=tool_name,
+                    service=svc_for_floor,
+                    hits=len(hits),
+                    evidence_ids=floor_hit_ids,
+                )
                 audit.append(
                     ToolAuditEntry(
                         phase="cross_source_validation",
@@ -444,7 +507,7 @@ class IncidentInvestigationService:
                         service=svc_for_floor,
                         query=query_for_floor,
                         hits_count=len(hits),
-                        evidence_ids=[h["evidence_id"] for h in hits],
+                        evidence_ids=floor_hit_ids,
                         invoked_by="deterministic_coverage_floor",
                     ).model_dump(mode="json")
                 )
@@ -482,6 +545,7 @@ class IncidentInvestigationService:
                 run_id=state["run_id"],
                 scenario="s2_incident",
                 profile=state.get("profile"),
+                log_sink=self.store.record_execution_log,
             )
             self.store.record_llm_usage(usage)
             usage_list = list(state.get("llm_usage", []))
@@ -500,6 +564,15 @@ class IncidentInvestigationService:
                 and (conf < 0.75 or bool(parsed.get("abstain")) or bool(parsed.get("escalate")))
             )
             if needs_deep_review:
+                self._trace(
+                    "s2_deep_synthesis_escalation",
+                    run_id=state["run_id"],
+                    from_alias=synth_alias,
+                    to_alias=deep_alias,
+                    confidence=round(conf, 2),
+                    abstain=bool(parsed.get("abstain")),
+                    escalate=bool(parsed.get("escalate")),
+                )
                 deep_parsed, deep_usage = self.gateway.complete_json(
                     task="incident_synthesize_deep",
                     system_prompt=SYNTHESIZE_SYSTEM_PROMPT,
@@ -507,6 +580,7 @@ class IncidentInvestigationService:
                     run_id=state["run_id"],
                     scenario="s2_incident",
                     profile=state.get("profile"),
+                    log_sink=self.store.record_execution_log,
                 )
                 self.store.record_llm_usage(deep_usage)
                 usage_list.append(deep_usage.model_dump(mode="json"))
@@ -671,6 +745,18 @@ class IncidentInvestigationService:
                 )
 
             final_status = "ESCALATED" if (escalated or abstained) else "COMPLETED"
+            self._trace(
+                "s2_guard_evaluated",
+                run_id=state["run_id"],
+                level=logging.WARNING if (fabricated or abstained or escalated) else logging.INFO,
+                status=final_status,
+                abstained=abstained,
+                escalated=escalated,
+                confidence=round(confidence, 2),
+                corroborated_sources=best_corroboration,
+                fabricated_count=len(fabricated),
+                fabricated_ids=sorted(fabricated) if fabricated else None,
+            )
             return {
                 "status": final_status,
                 "hypotheses": [h.model_dump(mode="json") for h in clean_hypotheses],
@@ -705,6 +791,15 @@ class IncidentInvestigationService:
     ) -> IncidentReport:
         run_id = f"inv-{uuid.uuid4().hex[:10]}"
         created_at = datetime.now(UTC)
+        started_perf = time.perf_counter()
+        self._trace(
+            "s2_run_started",
+            run_id=run_id,
+            incident_id=req.incident_id,
+            service=req.service,
+            severity=req.severity,
+            profile=profile or self.gateway.profile_name,
+        )
         initial: IncidentGraphState = {
             "run_id": run_id,
             "request": req.model_dump(mode="json"),
@@ -760,6 +855,17 @@ class IncidentInvestigationService:
             updated_at=datetime.now(UTC),
         )
         self.store.save_incident_report(report)
+        self._trace(
+            "s2_run_finished",
+            run_id=run_id,
+            incident_id=req.incident_id,
+            status=report.status,
+            sources=report.sources_inspected,
+            tool_calls=len(report.tool_audit_trail),
+            llm_calls=len(report.llm_usage),
+            cost_usd=round(sum(u.estimated_cost_usd for u in report.llm_usage), 6),
+            duration_ms=round((time.perf_counter() - started_perf) * 1000.0, 1),
+        )
         return report
 
     def get_report(self, run_id: str) -> IncidentReport | None:

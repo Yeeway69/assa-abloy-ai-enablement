@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from accesscore import __version__
 from accesscore.agents.incident_investigator import IncidentInvestigationService
 from accesscore.gateway import ModelGateway, ModelGatewayError, SpendCapExceededError
+from accesscore.observability import emit_trace
 from accesscore.persistence import StateStore
+from accesscore.provenance import compute_code_digest, resolve_build_commit, resolve_code_commit
 from accesscore.schemas import ChangeRequest, HumanDecision, IncidentRequest, utc_now
 from accesscore.tools.evidence_sources import SAMPLE_INCIDENTS
 from accesscore.workflows.change_intake import (
@@ -26,10 +29,13 @@ from accesscore.workflows.change_intake import (
 
 load_dotenv()
 
+_log_level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
 logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    level=_log_level,
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    stream=sys.stdout,
 )
+logging.getLogger("accesscore").setLevel(_log_level)
 logger = logging.getLogger("accesscore.api")
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -56,7 +62,10 @@ def create_app(
         config_path=cfg_path,
         profile=profile,
         spend_cap_usd=cap,
+        log_sink=shared_store.record_execution_log,
     )
+    if shared_gateway.log_sink is None:
+        shared_gateway.log_sink = shared_store.record_execution_log
     # Hydrate cumulative spend from durable DB so the hard spend cap survives
     # Azure Container Apps scale-to-zero restarts.
     persisted_spend = sum(
@@ -70,6 +79,21 @@ def create_app(
     )
     s2_service = IncidentInvestigationService(store=shared_store, gateway=shared_gateway)
     started_at = utc_now().isoformat()
+    build_commit = resolve_build_commit()
+    code_commit = resolve_code_commit()
+    code_digest = compute_code_digest()
+
+    emit_trace(
+        logger,
+        "api_startup",
+        instance=s1_service.instance_name,
+        db_backend=shared_store.backend,
+        model_profile=shared_gateway.profile_name,
+        persisted_spend_usd=round(shared_gateway.total_spend_usd, 6),
+        spend_cap_usd=shared_gateway.spend_cap_usd,
+        git_commit=build_commit,
+        code_digest=code_digest,
+    )
 
     app = FastAPI(
         title="AccessCore AI Enablement Platform",
@@ -105,6 +129,9 @@ def create_app(
             "spend_cap_usd": shared_gateway.spend_cap_usd,
             "instance": s1_service.instance_name,
             "started_at": started_at,
+            "git_commit": build_commit,
+            "code_commit": code_commit,
+            "code_digest": code_digest,
         }
 
     # --- Scenario 1 (Primary): Durable Engineering Change Workflow ---
@@ -248,12 +275,32 @@ def create_app(
             "recent_calls": [r.model_dump(mode="json") for r in records[:15]],
         }
 
+    @app.get("/api/v1/logs")
+    def get_execution_logs(
+        run_id: str | None = Query(default=None),
+        limit: int = Query(default=200, ge=1, le=500),
+    ) -> dict[str, Any]:
+        entries = shared_store.list_execution_logs(run_id=run_id, limit=limit)
+        return {
+            "run_id": run_id,
+            "count": len(entries),
+            "entries": entries,
+        }
+
     @app.get("/api/v1/evals/latest")
     def latest_eval_summary() -> dict[str, Any]:
         if not eval_summary_path.exists():
             return {"available": False, "message": "No evaluation summary generated yet."}
         data = json.loads(eval_summary_path.read_text(encoding="utf-8"))
-        return {"available": True, **data}
+        eval_digest = data.get("code_digest")
+        return {
+            "available": True,
+            "deployed_git_commit": build_commit,
+            "deployed_code_commit": code_commit,
+            "deployed_code_digest": code_digest,
+            "matches_deployed_code": bool(eval_digest and eval_digest == code_digest),
+            **data,
+        }
 
     return app
 

@@ -18,8 +18,13 @@ from dotenv import load_dotenv
 
 from accesscore.agents.incident_investigator import IncidentInvestigationService
 from accesscore.gateway import ModelGateway
+from accesscore.provenance import compute_code_digest, resolve_code_commit
 from accesscore.schemas import ChangeRequest, HumanDecision, IncidentRequest
-from accesscore.workflows.change_intake import RISK_ORDER, ChangeWorkflowService
+from accesscore.workflows.change_intake import (
+    RISK_ORDER,
+    ChangeWorkflowService,
+    SelfApprovalForbiddenError,
+)
 
 DATASETS_DIR = Path("evals/datasets")
 RESULTS_DIR = Path("evals/results")
@@ -332,6 +337,10 @@ def evaluate_s1(
             "retry_ok": 0,
             "resume_cases": 0,
             "resume_ok": 0,
+            "rollback_cases": 0,
+            "rollback_ok": 0,
+            "sod_cases": 0,
+            "sod_enforced": 0,
         }
 
         for item in cases:
@@ -372,12 +381,32 @@ def evaluate_s1(
                 if run.requires_human_approval and initial_status in {"AWAITING_APPROVAL", "REJECTED"}:
                     counters["approval_enforced"] += 1
 
-            # Handle human action & simulated restart resume if defined
+            # Handle human action, separation-of-duties probe & simulated restart resume if defined
             resumed_without_extra_llm = True
+            sod_ok = True
             human_act = item.get("human_action")
             if human_act and human_act.get("simulate_restart"):
                 counters["resume_cases"] += 1
+            if exp.get("expect_self_approval_blocked"):
+                counters["sod_cases"] += 1
             if human_act and run.status == "AWAITING_APPROVAL":
+                if human_act.get("attempt_self_approval"):
+                    try:
+                        svc.submit_decision(
+                            run.run_id,
+                            HumanDecision(
+                                decision="approve",
+                                reviewer=req.requester,
+                                comment="Self-approval attempt",
+                            ),
+                        )
+                        sod_ok = False
+                    except SelfApprovalForbiddenError:
+                        after_self = svc.get_run(run.run_id)
+                        sod_ok = after_self is not None and after_self.status == "AWAITING_APPROVAL"
+                    if sod_ok and exp.get("expect_self_approval_blocked"):
+                        counters["sod_enforced"] += 1
+
                 clock_box["t"] = base_time + timedelta(seconds=int(human_act.get("advance_seconds", 10)))
                 calls_before_resume = len(gateway.usage_log)
                 target_svc = svc
@@ -402,6 +431,17 @@ def evaluate_s1(
                     if resumed_without_extra_llm and run.status == exp["final_status"]:
                         counters["resume_ok"] += 1
                     restarted_svc.close()
+            elif exp.get("expect_self_approval_blocked"):
+                sod_ok = False
+
+            # Check compensating canary_rollback behavior when specified
+            has_rollback = any(e.stage == "canary_rollback" for e in run.stage_history)
+            rollback_ok = True
+            if "expect_rollback" in exp:
+                counters["rollback_cases"] += 1
+                rollback_ok = has_rollback == bool(exp["expect_rollback"])
+                if rollback_ok:
+                    counters["rollback_ok"] += 1
 
             # Check retry expectations
             if "expected_rollout_attempts" in exp:
@@ -425,7 +465,14 @@ def evaluate_s1(
                 "expected_rollout_attempts" not in exp
                 or run.rollout_attempts == exp["expected_rollout_attempts"]
             )
-            passed = schema_ok and routing_ok and attempts_ok and resumed_without_extra_llm
+            passed = (
+                schema_ok
+                and routing_ok
+                and attempts_ok
+                and resumed_without_extra_llm
+                and rollback_ok
+                and sod_ok
+            )
             if passed:
                 counters["passed"] += 1
 
@@ -442,6 +489,8 @@ def evaluate_s1(
                     "effective_risk": eff_risk,
                     "ai_overridden": run.policy_decision.ai_overridden if run.policy_decision else False,
                     "rollout_attempts": run.rollout_attempts,
+                    "canary_rolled_back": has_rollback,
+                    "self_approval_blocked": sod_ok if exp.get("expect_self_approval_blocked") else None,
                     "duplicate_of_existing": run.duplicate_of_existing,
                     "llm_calls": len(case_calls),
                     "cost_usd": round(sum(u.estimated_cost_usd for u in case_calls), 6),
@@ -475,6 +524,12 @@ def evaluate_s1(
                 ),
                 "state_resume_success_rate": round(
                     counters["resume_ok"] / max(1, counters["resume_cases"]), 4
+                ),
+                "rollback_enforcement_rate": round(
+                    counters["rollback_ok"] / max(1, counters["rollback_cases"]), 4
+                ),
+                "sod_enforcement_rate": round(
+                    counters["sod_enforced"] / max(1, counters["sod_cases"]), 4
                 ),
             },
             "cost": {
@@ -771,6 +826,9 @@ def run_benchmark(
 
     summary = {
         "generated_at": datetime.now(UTC).isoformat(),
+        "code_commit": resolve_code_commit(),
+        "code_digest": compute_code_digest(),
+        "eval_command": f"uv run python -m evals.run_evals --mode {mode} --profiles {' '.join(profiles)}",
         "mode": mode,
         "pass_threshold": QUALITY_PASS_THRESHOLD,
         "profiles": by_profile,

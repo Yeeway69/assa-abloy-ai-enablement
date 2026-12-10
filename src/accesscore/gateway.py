@@ -26,6 +26,7 @@ import litellm  # noqa: E402
 import yaml  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
+from accesscore.observability import LogSink, emit_trace  # noqa: E402
 from accesscore.schemas import LLMUsageRecord  # noqa: E402
 
 logger = logging.getLogger("accesscore.gateway")
@@ -111,6 +112,7 @@ class ModelGateway:
         completion_fn: Callable[..., Any] | None = None,
         max_retries: int = 2,
         retry_backoff_seconds: float = 0.25,
+        log_sink: LogSink | None = None,
     ) -> None:
         raw_cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
         self.config = GatewayConfig.model_validate(raw_cfg)
@@ -121,6 +123,7 @@ class ModelGateway:
         self._completion_fn = completion_fn or litellm.completion
         self.max_retries = max_retries
         self.retry_backoff_seconds = retry_backoff_seconds
+        self.log_sink = log_sink
         self.total_spend_usd: float = 0.0
         self.usage_log: list[LLMUsageRecord] = []
         self._cache: dict[str, tuple[str, list[dict[str, Any]], dict[str, Any], int, int]] = {}
@@ -183,7 +186,9 @@ class ModelGateway:
         profile: str | None = None,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
+        log_sink: LogSink | None = None,
     ) -> GatewayResponse:
+        sink = log_sink or self.log_sink
         pname, prof, alias, spec = self.resolve_route(task, profile)
         trimmed_messages = self._trim_messages(messages, prof.context_max_chars)
         prompt_chars = sum(len(str(m.get("content", ""))) for m in trimmed_messages)
@@ -218,6 +223,17 @@ class ModelGateway:
                 estimated_cost_usd=0.0,
             )
             self.usage_log.append(usage)
+            emit_trace(
+                logger,
+                "litellm_cache_hit",
+                run_id=run_id,
+                sink=sink,
+                scenario=scenario,
+                task=task,
+                profile=pname,
+                model=spec.litellm_model,
+                cost_usd=0.0,
+            )
             return GatewayResponse(
                 content=content,
                 usage=usage,
@@ -227,6 +243,17 @@ class ModelGateway:
 
         projected = self.total_spend_usd + self._estimate_worst_case_cost(prompt_chars, spec)
         if projected > self.spend_cap_usd:
+            emit_trace(
+                logger,
+                "litellm_spend_cap_blocked",
+                run_id=run_id,
+                level=logging.WARNING,
+                sink=sink,
+                scenario=scenario,
+                task=task,
+                projected_usd=round(projected, 6),
+                spend_cap_usd=self.spend_cap_usd,
+            )
             raise SpendCapExceededError(
                 f"Projected spend ${projected:.4f} exceeds hard cap ${self.spend_cap_usd:.4f}"
             )
@@ -307,19 +334,21 @@ class ModelGateway:
                             in_tokens,
                             out_tokens,
                         )
-                    logger.info(
-                        "litellm_call run_id=%s scenario=%s task=%s profile=%s model=%s "
-                        "in_tok=%d out_tok=%d latency_ms=%.1f retries=%d cost_usd=%.6f",
-                        run_id,
-                        scenario,
-                        task,
-                        pname,
-                        model_name,
-                        in_tokens,
-                        out_tokens,
-                        latency_ms,
-                        retries_used,
-                        cost_usd,
+                    emit_trace(
+                        logger,
+                        "litellm_call",
+                        run_id=run_id,
+                        sink=sink,
+                        scenario=scenario,
+                        task=task,
+                        profile=pname,
+                        model=model_name,
+                        in_tok=in_tokens,
+                        out_tok=out_tokens,
+                        latency_ms=round(latency_ms, 1),
+                        retries=retries_used,
+                        tool_calls=len(tool_calls),
+                        cost_usd=cost_usd,
                     )
                     return GatewayResponse(
                         content=content,
@@ -330,11 +359,16 @@ class ModelGateway:
                 except Exception as exc:  # noqa: BLE001
                     last_exc = exc
                     retries_used += 1
-                    logger.warning(
-                        "litellm_retry model=%s attempt=%d err=%s",
-                        model_name,
-                        attempt + 1,
-                        exc,
+                    emit_trace(
+                        logger,
+                        "litellm_retry",
+                        run_id=run_id,
+                        level=logging.WARNING,
+                        sink=sink,
+                        task=task,
+                        model=model_name,
+                        attempt=attempt + 1,
+                        err=type(exc).__name__,
                     )
                     if attempt + 1 < attempts_for_model and self.retry_backoff_seconds > 0:
                         time.sleep(self.retry_backoff_seconds * (2**attempt))
@@ -350,7 +384,9 @@ class ModelGateway:
         run_id: str | None = None,
         scenario: str = "s1_workflow",
         profile: str | None = None,
+        log_sink: LogSink | None = None,
     ) -> tuple[dict[str, Any], LLMUsageRecord]:
+        sink = log_sink or self.log_sink
         resp = self.complete(
             task=task,
             messages=[
@@ -360,15 +396,19 @@ class ModelGateway:
             run_id=run_id,
             scenario=scenario,
             profile=profile,
+            log_sink=sink,
         )
         try:
             return _extract_json_block(resp.content), resp.usage
         except (json.JSONDecodeError, ValueError) as exc:
-            logger.warning(
-                "litellm_json_parse_retry run_id=%s task=%s err=%s",
-                run_id,
-                task,
-                exc,
+            emit_trace(
+                logger,
+                "litellm_json_parse_retry",
+                run_id=run_id,
+                level=logging.WARNING,
+                sink=sink,
+                task=task,
+                err=type(exc).__name__,
             )
             repair_resp = self.complete(
                 task=task,
@@ -387,5 +427,6 @@ class ModelGateway:
                 run_id=run_id,
                 scenario=scenario,
                 profile=profile,
+                log_sink=sink,
             )
             return _extract_json_block(repair_resp.content), repair_resp.usage
