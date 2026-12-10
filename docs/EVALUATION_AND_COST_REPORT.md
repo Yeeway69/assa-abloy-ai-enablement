@@ -8,22 +8,25 @@
 
 | Provenance Field | Value |
 |---|---|
-| **Active Result File** | [`evals/results/summary.json`](../evals/results/summary.json) *(initial baseline: [`v1_baseline_summary.json`](../evals/results/v1_baseline_summary.json))* |
-| **Committed Live Run Timestamp** | `2026-12-08T19:35:15Z` *(29-case live run on commit `66cf7bb`; dataset expanded to 31 cases adding `S1-16` & `S1-17`, verified 31/31 offline, pending live benchmark run)* |
+| **Active Result File** | [`evals/results/summary.json`](../evals/results/summary.json) *(initial v1 baseline: [`v1_baseline_summary.json`](../evals/results/v1_baseline_summary.json))* |
+| **Code Commit & Digest** | Commit **`f76d4b2`** · Code Digest **`b5e68c4f6ecc`** *(verified against deployed build in `/api/v1/evals/latest`)* |
+| **Generated Timestamp** | `2026-12-10T13:46:54Z` (`mode=live`, 31 cases: `17` S1 + `14` S2) |
 | **Reproducible Command** | `uv run python -m evals.run_evals --mode live --profiles baseline optimized` |
 | **Quality Guardrail** | **≥ 85.0%** deterministic overall pass rate on both S1 and S2 (**PASS**) |
 
-### Evaluation Progression: v1 Initial Run → Committed Live Run
+### Evaluation Progression: v1 Initial Run → Final Live Run (31 Cases)
 
-| Scenario & Metric | v1 Baseline (22 cases) | v1 Optimized (22 cases) | **Live Baseline (29 cases)** | **Live Optimized (29 cases)** |
+| Scenario & Metric | v1 Baseline (22 cases) | v1 Optimized (22 cases) | **Final Baseline (31 cases)** | **Final Optimized (31 cases)** |
 |---|---:|---:|---:|---:|
-| **S1 Overall Pass Rate** | 100.0% *(12/12)* | 100.0% *(12/12)* | **100.0%** *(15/15)* | **100.0%** *(15/15)* |
+| **S1 Overall Pass Rate** | 100.0% *(12/12)* | 100.0% *(12/12)* | **100.0%** *(17/17)* | **100.0%** *(17/17)* |
 | S1 Approval / Idempotency / Restart Resume | 100% / 100% / 100% | 100% / 100% / 100% | **100% / 100% / 100%** | **100% / 100% / 100%** |
+| S1 Rollback Enforcement / Separation of Duties | — | — | **100% / 100%** | **100% / 100%** |
 | **S2 Overall Pass Rate** | 20.0% *(2/10 dev)* | 30.0% *(3/10 dev)* | **100.0%** *(14/14)* | **100.0%** *(14/14)* |
 | ↳ S2 `dev` (10) / `extended` (4) | 20.0% / — | 30.0% / — | **100.0% / 100.0%** | **100.0% / 100.0%** |
 | S2 Root-Cause / Evidence Precision / Unsupported | 80% / 100% / 0% | 85.7% / 100% / 0% | **100% / 100% / 0%** | **100% / 100% / 0%** |
 | S2 Abstention & Escalation / Cross-Source Val | 50% / 60% | 0% / 70% | **100% / 100%** | **100% / 100%** |
-| **Combined Cost (USD) & Avg / Case** | — | — | **`$0.611020`** (`$0.021070`) | **`$0.115095`** (`$0.003969`, **-81.2%**) |
+| S2 Coverage-Floor Fallback Calls Needed | — | — | **0 / 14** *(100% LLM)* | **0 / 14** *(100% LLM)* |
+| **Combined Cost (USD) & Avg / Case** | — | — | **`$0.618292`** (`$0.019945`) | **`$0.119526`** (`$0.003856`, **-80.7%**) |
 | **Quality Guardrail (≥ 85.0% both scenarios)** | FAIL | FAIL | **PASS** | **PASS** |
 
 ---
@@ -90,28 +93,28 @@ uv run python -m evals.run_evals --mode offline --profiles baseline optimized
 
 ### Routing Strategy (`config/models.yaml`)
 - **`baseline`:** `anthropic/claude-sonnet-5-5` (`$2.00 / $10.00` per MTok) on every step, 16,000-char context budget, cache off.
-- **`optimized`:** `anthropic/claude-haiku-5-5` (`$0.10 / $0.50` per MTok — **20× lower token price**) for triage, parse, plan, native tool loop, and clear synthesis; automatic upgrade to `claude-sonnet-5-5` (`incident_synthesize_deep`) **only** when confidence `< 0.75`, `abstain=true`, or `escalate=true` (5 of 14 S2 cases). Context trimming (`6,000` chars) and SHA-256 response caching are enabled for runtime traffic; on the unique eval cases (`0` cache hits, `0` truncations), **100% of the measured 81.2% savings comes from tier routing and adaptive escalation**.
+- **`optimized`:** `anthropic/claude-haiku-5-5` (`$0.10 / $0.50` per MTok — **20× lower token price**) for triage, parse, plan, native tool loop, and clear synthesis; automatic upgrade to `claude-sonnet-5-5` (`incident_synthesize_deep`) **only** when confidence `< 0.75`, `abstain=true`, or `escalate=true` (5 of 14 S2 cases). Context trimming (`6,000` chars) and SHA-256 response caching are enabled for runtime traffic; on the unique eval cases (`0` cache hits, `0` truncations), **100% of the measured 80.7% savings comes from tier routing and adaptive escalation**.
 
-### Live Cost Comparison (Same 29 Cases, Exact Measured Telemetry)
+### Live Cost Comparison (Same 31 Cases, Exact Measured Telemetry)
 
 | Scope | Profile | Calls | Input Tok | Output Tok | Retries | Cache Hits | Avg Latency | Total Cost | Avg / Case | Savings |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **S1 Workflow (15)** | `baseline` | 14 | 4,581 | 4,237 | 0 | 0 | 3,078.0 ms | `$0.051532` | `$0.003435` | — |
-| **S1 Workflow (15)** | `optimized` | 14 | 4,581 | 6,987 | 0 | 0 | 2,819.6 ms | `$0.003952` | `$0.000263` | **-92.3%** |
-| **S2 Incident (14)** | `baseline` | 70 | 106,954 | 34,558 | 0 | 0 | 3,856.2 ms | `$0.559488` | `$0.039963` | — |
-| **S2 Incident (14)** | `optimized` | 75 | 106,329 | 50,867 | 0 | 0 | 3,445.9 ms | `$0.111143` | `$0.007939` | **-80.1%** |
-| **Combined (29)** | **`baseline`** | **84** | **111,535** | **38,795** | **0** | **0** | — | **`$0.611020`** | **`$0.021070`** | — |
-| **Combined (29)** | **`optimized`** | **89** | **110,910** | **57,854** | **0** | **0** | — | **`$0.115095`** | **`$0.003969`** | **-81.2%** |
+| **S1 Workflow (17)** | `baseline` | 16 | 5,210 | 4,727 | 0 | 0 | 2,797.9 ms | `$0.057690` | `$0.003394` | — |
+| **S1 Workflow (17)** | `optimized` | 16 | 5,210 | 8,440 | 0 | 0 | 2,962.2 ms | `$0.004741` | `$0.000279` | **-91.8%** |
+| **S2 Incident (14)** | `baseline` | 70 | 105,226 | 35,015 | 0 | 0 | 3,829.5 ms | `$0.560602` | `$0.040043` | — |
+| **S2 Incident (14)** | `optimized` | 75 | 107,427 | 51,415 | 0 | 0 | 3,554.3 ms | `$0.114785` | `$0.008199` | **-79.5%** |
+| **Combined (31)** | **`baseline`** | **86** | **110,436** | **39,742** | **0** | **0** | — | **`$0.618292`** | **`$0.019945`** | — |
+| **Combined (31)** | **`optimized`** | **91** | **112,637** | **59,855** | **0** | **0** | — | **`$0.119526`** | **`$0.003856`** | **-80.7%** |
 
 ### Usage Summary by Model (Exact `by_model` from `evals/results/summary.json`)
 
 | Profile | Scenario | LiteLLM Model | Calls | Input Tok | Output Tok | Avg Latency | Retries | Cache Hits | Exact Cost |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `baseline` | S1 | `anthropic/claude-sonnet-5-5` | 14 | 4,581 | 4,237 | 3,078.0 ms | 0 | 0 | `$0.051532` |
-| `baseline` | S2 | `anthropic/claude-sonnet-5-5` | 70 | 106,954 | 34,558 | 3,856.2 ms | 0 | 0 | `$0.559488` |
-| `optimized` | S1 | `anthropic/claude-haiku-5-5` | 14 | 4,581 | 6,987 | 2,819.6 ms | 0 | 0 | `$0.003952` |
-| `optimized` | S2 | `anthropic/claude-haiku-5-5` | 70 | 97,810 | 44,668 | 3,092.3 ms | 0 | 0 | `$0.032115` |
-| `optimized` | S2 | `anthropic/claude-sonnet-5-5` | 5 | 8,519 | 6,199 | 8,396.7 ms | 0 | 0 | `$0.079028` |
+| `baseline` | S1 | `anthropic/claude-sonnet-5-5` | 16 | 5,210 | 4,727 | 2,797.9 ms | 0 | 0 | `$0.057690` |
+| `baseline` | S2 | `anthropic/claude-sonnet-5-5` | 70 | 105,226 | 35,015 | 3,829.5 ms | 0 | 0 | `$0.560602` |
+| `optimized` | S1 | `anthropic/claude-haiku-5-5` | 16 | 5,210 | 8,440 | 2,962.2 ms | 0 | 0 | `$0.004741` |
+| `optimized` | S2 | `anthropic/claude-haiku-5-5` | 70 | 98,603 | 44,934 | 3,188.5 ms | 0 | 0 | `$0.032327` |
+| `optimized` | S2 | `anthropic/claude-sonnet-5-5` | 5 | 8,824 | 6,481 | 8,675.3 ms | 0 | 0 | `$0.082458` |
 
 ---
 

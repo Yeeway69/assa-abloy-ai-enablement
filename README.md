@@ -24,15 +24,15 @@ Shared platform: one **FastAPI Control Plane**, one **centralized LiteLLM `Model
 
 ## Evaluation & Cost Snapshot (Live Claude 5.5 via LiteLLM)
 
-Committed live results from [`evals/results/summary.json`](evals/results/summary.json) (29-case run on `2026-12-08`, commit `66cf7bb`; dataset expanded to **31 cases** [`17` S1 + `14` S2] adding canary-regression rollback `S1-16` and separation-of-duties `S1-17`, verified 31/31 offline, pending live benchmark run):
+Verified live results in [`evals/results/summary.json`](evals/results/summary.json) (`2026-12-10T13:46:54Z` · code commit `f76d4b2` · digest `b5e68c4f6ecc` · **31 cases**: `17` S1 + `14` S2):
 
 | Metric | Baseline (`sonnet` all) | Optimized (`haiku` + adaptive `sonnet`) | Delta |
 |---|---:|---:|---:|
-| **S1 Workflow Pass Rate** | 100.0% *(15/15 live)* | **100.0%** *(15/15 live)* | Preserved (≥85% gate) |
-| **S2 Incident Pass Rate** | 100.0% *(10/10 dev, 4/4 ext)* | **100.0%** *(10/10 dev, 4/4 ext)* | Preserved (≥85% gate) |
+| **S1 Workflow Pass Rate (17 cases)** | 100.0% | **100.0%** | Preserved (≥85% gate) |
+| **S2 Incident Pass Rate (10 dev + 4 ext)** | 100.0% | **100.0%** | Preserved (≥85% gate) |
 | **S2 Evidence Precision / Fabricated IDs** | 100.0% / 0.0% | **100.0% / 0.0%** | Zero hallucinations |
-| **Combined Evaluation Cost (USD)** | `$0.611020` | **`$0.115095`** | **-81.2% cost** |
-| **Average Cost per Case (USD)** | `$0.021070` | **`$0.003969`** | **5.3× cheaper** |
+| **Combined 31-Case Cost (USD)** | `$0.618292` | **`$0.119526`** | **-80.7% cost** |
+| **Average Cost per Case (USD)** | `$0.019945` | **`$0.003856`** | **5.2× cheaper** |
 
 Full failure analysis (6 empirically caught failures & fixes) and per-model usage breakdown: [`docs/EVALUATION_AND_COST_REPORT.md`](docs/EVALUATION_AND_COST_REPORT.md).
 
